@@ -345,7 +345,7 @@ details.help a { color: var(--accent); }
       <span class="mark">VAG</span>
       <div>
         <h1>Diagnostyka</h1>
-        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-11-26 23:06 UTC</p>
+        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-11-30 12:28 UTC</p>
       </div>
     </div>
     <div class="conn">
@@ -507,7 +507,7 @@ details.help a { color: var(--accent); }
 </main>
 
 <script>
-const APP_VERSION = '2026-11-26 23:06 UTC';
+const APP_VERSION = '2026-11-30 12:28 UTC';
 /* ===== VAG Diagnostyka – rdzeń: ELM327 / OBD-II / UDS / symulator ===== */
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -4511,7 +4511,9 @@ function createBridge(api) {
 
   /* ---------- marka ---------- */
   const modKey = m => m.bmw != null ? 'b' + m.bmw : 'm' + m.tx;
-  function brand() { const o = store.get('brand', 'auto'); return o !== 'auto' ? o : (brandOf(report.vin) || 'vag'); }
+  /* Marka z VIN ma pierwszeństwo przed ręcznym wyborem: 30.11 ręcznie ustawione Mitsubishi zostało przy podłączeniu Seata.
+     Ręczny wybór działa tylko wtedy, gdy VIN nie wskazuje marki (albo jeszcze go nie odczytano). */
+  function brand() { const v = brandOf(report.vin); if (v) return v; const o = store.get('brand', 'auto'); return o !== 'auto' ? o : 'vag'; }
   function modules() {
     const b = brand(); if (b === 'bmw') return BMW_MODULES; if (b !== 'mitsubishi') return MODULES;
     let extra = []; try { extra = report.vin ? JSON.parse(store.get('mitMods.' + report.vin, '[]')) : []; } catch (x) {}
@@ -5292,6 +5294,7 @@ function createBridge(api) {
       const d = await e.op(() => e.readModuleDtcs(C2MOD)).catch(() => null);
       if (!d || d.err || e !== elm) return;
       const x = d.dtcs.find(z => z.raw === P2_RAW), st = x ? x.status : 0, prev = p2.st;
+    p2Watch(d.dtcs, now);
       if (st === prev) return;
       p2.st = st;
       p2.hist.push({ t: now, st, ect: vals.coolant, run: null, rpm: 0, v: 0, u: null, note2: 'po wyłączeniu zapłonu' });
@@ -5314,6 +5317,7 @@ function createBridge(api) {
     const d = await e.op(() => e.readModuleDtcs(C2MOD)).catch(() => null);
     if (!d || d.err || e !== elm) return;
     const x = d.dtcs.find(z => z.raw === P2_RAW), st = x ? x.status : 0, prev = p2.st;
+    p2Watch(d.dtcs, now);
     /* Cykl zapłonu: kiedy sterownik wykonał test (bit 0x40 „jeszcze nie wykonany w tym cyklu” zgasł) i z jakim wynikiem. */
     const cy = p2.cyc[p2.cyc.length - 1];
     if (cy && cy.done == null && x) {
@@ -5328,6 +5332,21 @@ function createBridge(api) {
     const fail = prev !== undefined ? ((st & 0x01) && !(prev & 0x01)) || ((st & 0x02) && !(prev & 0x02)) : !!(st & 0x02);
     if (fail) { p2.ev.push({ at: now, st, first: prev === undefined }); logLine(`— P2563: test nie przeszedł (status 0x${st.toString(16).toUpperCase()})`); }
     p2Save();
+  }
+  /* Inne błędy doładowania obserwowane razem z P2563: P0236 (czujnik ciśnienia doładowania, 0066FB, od 29.11). */
+  const P2_OTHER = { '0066FB': 'P0236 (czujnik ciśnienia doładowania)' };
+  function p2Watch(dtcs, now) {
+    p2.oth = p2.oth || {};
+    for (const raw in P2_OTHER) {
+      const z = dtcs.find(y => y.raw === raw), st = z ? z.status : 0;
+      if (p2.oth[raw] === st) continue;
+      const first = p2.oth[raw] === undefined; p2.oth[raw] = st;
+      if (first && !st) continue;
+      const ecu = cycle - (seen.ecuV ?? -99) <= 3 ? vals.ecuV : null;
+      p2.hist.push({ t: now, note: `${P2_OTHER[raw]}: status 0x${st.toString(16).toUpperCase().padStart(2, '0')} (${p2Bits(st)}) · obroty ${vals.rpm ?? '—'}, płyn ${vals.coolant ?? '—'} °C, przed przepustnicą ${vals.chgU != null ? (+vals.chgU).toFixed(1).replace('.', ',') : '—'} kPa, atmosferyczne ${vals.baro ?? vals.baroU ?? '—'} kPa${ecu != null ? `, napięcie ${(+ecu).toFixed(2).replace('.', ',')} V` : ''}` });
+      if (!first && (st & 0x01) && !((p2.oth['_' + raw] || 0) & 0x01)) logLine(`— ${P2_OTHER[raw]}: test nie przeszedł (status 0x${st.toString(16).toUpperCase()})`);
+      p2.oth['_' + raw] = st;
+    }
   }
   function p2Mark(txt) {
     const cy = p2.cyc && p2.cyc[p2.cyc.length - 1];
