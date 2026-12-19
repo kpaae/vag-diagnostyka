@@ -473,8 +473,13 @@ class ELM {
   op(fn) { const p = this.opq.then(() => fn()); this.opq = p.catch(() => {}); return p; }
 
   async init() {
-    await this.send('ATZ', 5000); await sleep(800);
-    const id = await this.send('ATI');
+    /* Adapter na klasycznym Bluetooth (zwłaszcza na macOS) bywa gotowy dopiero po kilku sekundach od otwarcia portu: próbujemy kilka razy. */
+    let id = [];
+    for (let n = 0; n < 4 && !id.length; n++) {
+      await this.send('ATZ', n ? 4000 : 5000); await sleep(n ? 1500 : 800);
+      id = await this.send('ATI', 3500);
+      if (!id.length && this.onWarn === undefined) { /* bez ostrzeżeń w trybach bez interfejsu */ }
+    }
     if (!id.length) throw new Error('Adapter nie odpowiada. Sprawdź, czy jest w gnieździe OBD i czy zapłon jest włączony.');
     for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP6', 'ATCAF1', 'ATAT1', 'ATST64']) await this.send(c);
     this.ident = id.join(' ');

@@ -450,16 +450,21 @@
   async function openSerial() {
     if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
     const SPP = '00001101-0000-1000-8000-00805f9b34fb'; // klasyczny Bluetooth (port szeregowy)
-    let port;
+    let port; const onMac = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
     /* Mac: lista ma pokazywać tylko porty systemowe (/dev/cu.*) sparowanego adaptera. Własna ścieżka Chrome przez Bluetooth RFCOMM („bluetoothServiceClassId”) na macOS kończy się błędem „Failed to open serial port”. */
-    const onMac = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
     if (onMac) port = await navigator.serial.requestPort();
     else {
       try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
       catch (e) { if (e && e.name === 'NotFoundError') throw e; port = await navigator.serial.requestPort(); }
     }
     logLine('— port: ' + JSON.stringify(port.getInfo ? port.getInfo() : {}));
-    await port.open({ baudRate: 38400 });
+    try { await port.open({ baudRate: 38400 }); }
+    catch (e) {
+      /* Port z poprzedniej próby bywa jeszcze otwarty (InvalidStateError) albo macOS nie zwolnił kanału RFCOMM: zamykamy i próbujemy jeszcze raz. */
+      logLine('! otwarcie portu: ' + (e.name || '') + ' ' + (e.message || e) + '; ponawiam'); try { await port.close(); } catch (x) {}
+      await sleep(1500); await port.open({ baudRate: 38400 });
+    }
+    try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) {}
     const writer = port.writable.getWriter(), reader = port.readable.getReader(), dec = new TextDecoder(), enc = new TextEncoder();
     let cb = null, alive = true;
     (async () => { try { while (alive) { const { value, done } = await reader.read(); if (done) break; if (value && cb) cb(dec.decode(value)); } } catch (e) {} if (alive) lost(); })();
@@ -467,7 +472,7 @@
       name: 'Port COM',
       onData(f) { cb = f; },
       async write(s) { await writer.write(enc.encode(s)); },
-      async close() { alive = false; try { await reader.cancel(); } catch (e) {} try { reader.releaseLock(); } catch (e) {} try { writer.releaseLock(); } catch (e) {} try { await port.close(); } catch (e) {} }
+      async close() { alive = false; const lim = p => Promise.race([p, sleep(1500)]); try { await lim(reader.cancel()); } catch (e) {} try { reader.releaseLock(); } catch (e) {} try { await lim(writer.close()); } catch (e) {} try { writer.releaseLock(); } catch (e) {} try { await lim(port.close()); } catch (e) {} if (onMac) await sleep(1500); }
     };
   }
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -494,7 +499,7 @@
     }
     panels && panels.stopAll(); batt && batt.stopAll(); tools && tools.stopAll();
     stopPolling(); elm = null; mode = null;
-    const t = tr; tr = null; if (t && msg) { try { t.close(); } catch (e) {} }
+    const t = tr; tr = null; if (t) { try { t.close(); } catch (e) {} }
     setButtons();
     logLine('— połączenie przerwane' + (msg ? ': ' + msg : '')); sessEnd();
     chip('Połączenie przerwane', ''); banner(msg || 'Połączenie z adapterem zostało przerwane. Sprawdź adapter i połącz ponownie.', 'warn');
