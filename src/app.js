@@ -451,8 +451,13 @@
     if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
     const SPP = '00001101-0000-1000-8000-00805f9b34fb'; // klasyczny Bluetooth (port szeregowy)
     let port;
-    try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
-    catch (e) { if (e && e.name === 'NotFoundError') throw e; port = await navigator.serial.requestPort(); }
+    /* Mac: lista ma pokazywać tylko porty systemowe (/dev/cu.*) sparowanego adaptera. Własna ścieżka Chrome przez Bluetooth RFCOMM („bluetoothServiceClassId”) na macOS kończy się błędem „Failed to open serial port”. */
+    const onMac = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
+    if (onMac) port = await navigator.serial.requestPort();
+    else {
+      try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
+      catch (e) { if (e && e.name === 'NotFoundError') throw e; port = await navigator.serial.requestPort(); }
+    }
     logLine('— port: ' + JSON.stringify(port.getInfo ? port.getInfo() : {}));
     await port.open({ baudRate: 38400 });
     const writer = port.writable.getWriter(), reader = port.readable.getReader(), dec = new TextDecoder(), enc = new TextEncoder();
@@ -476,6 +481,7 @@
     if (e.name === 'SecurityError' || e.name === 'NotAllowedError') return framed
       ? 'W tym podglądzie przeglądarka blokuje Bluetooth i porty. Otwórz aplikację z własnego adresu HTTPS (instrukcja w zakładce Stan).'
       : 'Przeglądarka nie zezwoliła na połączenie. Strona musi być otwarta przez HTTPS.';
+    if (e.name === 'NetworkError' && /Mac/.test(navigator.platform)) return 'Nie udało się otworzyć portu. Na Macu wybierz z listy port sparowanego adaptera (nazwa z „cu”, np. cu.OBDII), nie wpis „Bluetooth”. Adapter musi być w gnieździe OBD przy włączonym zapłonie i sparowany w Ustawieniach systemu → Bluetooth. Jeśli nadal nie działa, usuń adapter z listy urządzeń Bluetooth, sparuj go od nowa (PIN 1234 albo 0000) i spróbuj ponownie.';
     const base = e.message || String(e);
     return base + ' Zamknij całkowicie inne aplikacje OBD (adapter przyjmuje jedno połączenie), odczekaj kilka sekund i spróbuj ponownie. Szczegóły są w zakładce Komunikacja.';
   }
