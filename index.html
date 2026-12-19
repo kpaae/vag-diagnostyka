@@ -372,7 +372,7 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
       <span class="mark">VAG</span>
       <div>
         <h1>Diagnostyka</h1>
-        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-19 14:24 UTC</p>
+        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-19 15:26 UTC</p>
       </div>
     </div>
     <div class="conn">
@@ -539,7 +539,7 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
 </main>
 
 <script>
-const APP_VERSION = '2026-12-19 14:24 UTC';
+const APP_VERSION = '2026-12-19 15:26 UTC';
 /* ===== VAG Diagnostyka – rdzeń: ELM327 / OBD-II / UDS / symulator ===== */
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1022,7 +1022,7 @@ class ELM {
       id = await this.send('ATI', 3500);
       if (!id.length && this.onWarn === undefined) { /* bez ostrzeżeń w trybach bez interfejsu */ }
     }
-    if (!id.length) throw new Error('Adapter nie odpowiada. Sprawdź, czy jest w gnieździe OBD i czy zapłon jest włączony.');
+    if (!id.length) throw new Error('Adapter nie odpowiada. Sprawdź: (1) adapter jest w gnieździe OBD, zapłon włączony, dioda świeci; (2) telefon ani inna aplikacja nie jest teraz połączona z adapterem (przyjmuje jedno połączenie); (3) na Macu wybrano port sparowanego adaptera (np. cu.OBDII, cu.Vgate), a nie „cu.Bluetooth-Incoming-Port”, który zawsze otwiera się, ale milczy.');
     for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP6', 'ATCAF1', 'ATAT1', 'ATST64']) await this.send(c);
     this.ident = id.join(' ');
     return this.ident;
