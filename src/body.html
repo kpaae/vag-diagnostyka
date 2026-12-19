@@ -9,7 +9,7 @@
     </div>
     <div class="conn">
       <span id="connChip" class="chip"><span>Rozłączony</span></span>
-      <button id="btnBle" class="btn primary" type="button">Bluetooth</button>
+      <button id="btnBle" class="btn primary" type="button">Bluetooth LE</button>
       <button id="btnSerial" class="btn" type="button">Port COM</button>
       <button id="btnBridge" class="btn" type="button">Inne urządzenie</button>
       <button id="btnDisc" class="btn ghost" type="button" hidden>Rozłącz</button>
@@ -20,21 +20,25 @@
 </div>
 
 <div class="tabbar">
-  <div class="wrap">
+  <div class="wrap tabrow">
     <nav class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="batt" aria-selected="true">Start</button>
-      <button type="button" role="tab" data-tab="heat" aria-selected="false">Klima i temperatury</button>
-      <button type="button" role="tab" data-tab="live" aria-selected="false">Wszystkie dane</button>
+      <button type="button" role="tab" data-tab="diag" aria-selected="true">Diagnoza</button>
       <button type="button" role="tab" data-tab="errors" aria-selected="false">Błędy<span id="errBadge" class="badge" hidden></span></button>
-      <button type="button" role="tab" data-tab="log" aria-selected="false">Logi</button>
-      <button type="button" role="tab" data-tab="boost" aria-selected="false">P0299 · EPC</button>
-      <button type="button" role="tab" data-tab="tools" aria-selected="false">Narzędzia</button>
-      <button type="button" role="tab" data-tab="state" aria-selected="false">Stan</button>
+      <button type="button" role="tab" class="adv" data-tab="batt" aria-selected="false">Start</button>
+      <button type="button" role="tab" class="adv" data-tab="heat" aria-selected="false">Klima i temperatury</button>
+      <button type="button" role="tab" class="adv" data-tab="live" aria-selected="false">Wszystkie dane</button>
+      <button type="button" role="tab" class="adv" data-tab="boost" aria-selected="false">P0299 · EPC</button>
+      <button type="button" role="tab" class="adv" data-tab="log" aria-selected="false">Logi</button>
+      <button type="button" role="tab" class="adv" data-tab="tools" aria-selected="false">Narzędzia</button>
+      <button type="button" role="tab" class="adv" data-tab="state" aria-selected="false">Stan</button>
     </nav>
+    <button type="button" id="advBtn" class="tabmore" aria-pressed="false" title="Pokaż albo ukryj pozostałe zakładki">Więcej zakładek</button>
   </div>
 </div>
 
 <main class="wrap">
+  <section id="tab-diag" class="panel"><div id="diagPanel" class="pstack"></div></section>
+
   <section id="tab-live" hidden>
     <div class="toolbar">
       <div class="seg" id="groupSeg">
@@ -67,7 +71,7 @@
 
   <section id="tab-heat" class="panel" hidden><div id="heatPanel" class="pstack"></div></section>
 
-  <section id="tab-batt" class="panel"><div id="battPanel" class="pstack"></div></section>
+  <section id="tab-batt" class="panel" hidden><div id="battPanel" class="pstack"></div></section>
 
   <section id="tab-errors" hidden>
     <div class="toolbar">
@@ -144,6 +148,7 @@
       <ol>
         <li>Aplikacja to jeden plik HTML. Umieść go pod adresem HTTPS, np. GitHub Pages, Netlify Drop albo Cloudflare Pages. Bluetooth ze strony działa tylko przez HTTPS.</li>
         <li><b>iPhone:</b> zainstaluj przeglądarkę Bluefy z App Store, otwórz w niej adres aplikacji, włącz zapłon i naciśnij <b>Bluetooth</b>. iPhone łączy się tylko z adapterami BLE (Bluetooth 4.0+).</li>
+        <li><b>MacBook:</b> otwórz aplikację w Chrome lub Edge (Safari i Firefox nie mają Portu COM). Sparuj adapter w Ustawieniach systemu → Bluetooth (PIN zwykle 1234 lub 0000), potem naciśnij <b>Port COM</b> i wybierz port adaptera (nazwa w stylu OBDII albo Vgate, na liście jako /dev/cu…). Most nie jest potrzebny.</li>
         <li><b>Windows:</b> otwórz aplikację w Chrome lub Edge. Adapter BLE: przycisk <b>Bluetooth</b>. Klasyczny adapter Bluetooth najpierw sparuj w ustawieniach Windows (PIN zwykle 1234 lub 0000), potem naciśnij <b>Port COM</b> i wybierz port „Standard Serial over Bluetooth”.</li>
         <li>Po połączeniu aplikacja sama skanuje moduły i zbiera błędy. Kasowanie błędów zawsze wymaga potwierdzenia.</li>
         <li>Kolory progów są orientacyjne. Nie zastępują danych serwisowych konkretnego silnika.</li>

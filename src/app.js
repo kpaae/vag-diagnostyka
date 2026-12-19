@@ -44,7 +44,7 @@
   };
 
   let elm = null, tr = null, mode = null, sup = new Set();
-  let panels = null, tools = null, batt = null, bridge = null, currentTab = 'batt', lastScanAt = 0;
+  let panels = null, tools = null, batt = null, diag = null, bridge = null, currentTab = 'diag', lastScanAt = 0;
   let vals = {}, seen = {}, hist = {}, mm = {}, tiles = [];
   let polling = false, pollRun = 0, cycle = 0, rec = null, wake = null, scanning = false, connecting = false, scanAfterMorning = false;
   /* „Wszystkie dane” bez temperatur: te są w zakładce „Klima i temperatury”. */
@@ -110,7 +110,7 @@
   /* ---------- zakładki ---------- */
   $$('.tabs button').forEach(b => b.addEventListener('click', () => {
     $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
-    ['live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
+    ['diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
     currentTab = b.dataset.tab;
     /* Błędy: po wejściu w zakładkę od razu nowy skan (jeśli ostatni był ponad 20 s temu). */
     if (b.dataset.tab === 'errors' && elm && !scanning && !(batt && batt.hold()) && Date.now() - lastScanAt > 20000) runScan(false);
@@ -118,17 +118,27 @@
     if (b.dataset.tab === 'live') { sizeSparks(); updateTiles(); }
     panels && panels.onTab(currentTab);
     batt && batt.onTab(currentTab);
+    diag && diag.onTab(currentTab);
   }));
+
+  /* Widok prosty: tylko Diagnoza i Błędy. „Więcej zakładek” pokazuje resztę (zapamiętane). Aktywna zakładka zaawansowana zawsze zostaje widoczna. */
+  function setAdv(on) {
+    store.set('adv', on ? '1' : '0'); document.body.classList.toggle('simple', !on);
+    const ab = $('#advBtn'); ab.setAttribute('aria-pressed', on ? 'true' : 'false'); ab.textContent = on ? 'Tylko diagnoza' : 'Więcej zakładek';
+    if (!on && $('.tabs button.adv[aria-selected="true"]')) $('.tabs button[data-tab="diag"]').click();
+  }
+  $('#advBtn').onclick = () => setAdv(document.body.classList.contains('simple'));
+  setAdv(store.get('adv', '0') === '1');
 
   /* Elementy tylko dla VAG (doładowanie EA888, Simos18, Climatronic, gateway) chowamy przy innych markach. */
   function applyBrand() {
     const b = brand(), vag = b === 'vag';
     const bt = $('[data-tab=boost]'); if (bt) bt.hidden = !vag;
-    if (!vag && currentTab === 'boost') $('[data-tab=batt]').click();
+    if (!vag && currentTab === 'boost') $('[data-tab=diag]').click();
     const mk = $('.mark'); if (mk) mk.textContent = { vag: 'VAG', bmw: 'BMW', mitsubishi: 'MIT' }[b] || 'OBD';
     if (document.body.dataset.brand === b) return;
     document.body.dataset.brand = b;
-    panels && panels.render(); batt && batt.render(); tools && !tools.busy() && tools.render();
+    panels && panels.render(); batt && batt.render(); diag && diag.render(); tools && !tools.busy() && tools.render();
   }
 
   /* ---------- grupy i kafelki ---------- */
@@ -219,7 +229,7 @@
 
   /* ---------- odczyt na żywo ---------- */
   function activeKeys() {
-    const pk = (panels && panels.keysFor(currentTab)) || (batt && batt.keysFor(currentTab));
+    const pk = (panels && panels.keysFor(currentTab)) || (batt && batt.keysFor(currentTab)) || (diag && diag.keysFor(currentTab));
     if (pk) return pk.filter(avail);
     return (view === 'all' ? LIVE_GROUPS.map(g => g[0]) : [view]).flatMap(g => ORDER[g]).filter(avail); }
   function allKeys() { return GROUPS.flatMap(g => ORDER[g[0]]).filter(avail); }
@@ -292,6 +302,7 @@
           updateAlerts();
         }
         batt && batt.tick();
+        diag && diag.tick();
         panels && panels.tick();   // testy w panelach zbierają próbki z każdego cyklu
       } catch (err) { logLine('! ' + err.message); }
       cycle++;
@@ -634,7 +645,7 @@
   }
   function clearFoot(id, label) { return `<div class="cardfoot" data-foot="${id}"><button class="btn small" type="button" data-clear="${id}">${label}</button></div>`; }
   function renderObd() {
-    batt && batt.errorsUi();
+    batt && batt.errorsUi(); diag && diag.errorsUi();
     const o = report.obd, host = $('#obdDtc');
     if (!o) { host.innerHTML = `<p class="muted">${elm ? 'Odczyt w toku…' : 'Jeszcze nie odczytano.'}</p>`; return; }
     const sec = (label, list, note) => {
@@ -655,7 +666,7 @@
       ${total ? clearFoot('obd', 'Kasuj kody silnika (OBD)') : ''}`;
   }
   function renderModules() {
-    batt && batt.errorsUi();
+    batt && batt.errorsUi(); diag && diag.errorsUi();
     $('#modTitle').firstChild.textContent = `Moduły ${BRAND_NAMES[brand()]} `;
     const host = $('#modules');
     if (!report.modules.length) { host.innerHTML = `<p class="muted">${scanning ? 'Skanowanie…' : 'Jeszcze nie skanowano.'}</p>`; updateBadge(); return; }
@@ -1008,7 +1019,16 @@
     p2Info: () => { const h = (p2.hist || []).find(x => !x.note && x.u != null && (x.rpm ?? 0) < 100); return h ? { u: h.u, ect: h.ect } : null; },
     ensurePolling: () => { if (!polling) startPolling(); }
   });
+  diag = createDiag({
+    elm: () => elm, vals: () => vals, esc, fmtNum, report: () => report, scanning: () => scanning, brand: () => brand(),
+    rescan: () => { if (elm && !scanning) runScan(false); },
+    showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); },
+    setAdv,
+    p2Sum: () => ({ ready: !!(p2 && p2.elm === elm && p2.st !== undefined), st: p2 && p2.st, oth: (p2 && p2.oth) || {}, ev: (p2 && p2.ev || []).length, bits: p2Bits,
+      cyc: (() => { const cs = (p2 && p2.cyc || []).filter(c => c.done != null); return cs.length ? p2CycText(cs[cs.length - 1]) : ''; })() })
+  });
   batt.render();
+  diag.render();
   tools.render();
   applyBrand();
   bridge = createBridge({
@@ -1023,6 +1043,22 @@
   buildTiles();
   if (!navigator.serial) $('#btnSerial').hidden = true;
   if (!navigator.bluetooth) $('#btnBle').hidden = true;
+  /* Komputer (Mac, Windows): z Portem COM łączymy się bezpośrednio, bez mostu. Port COM jest wtedy głównym przyciskiem. */
+  const MAC = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
+  document.body.dataset.platform = MAC ? 'mac' : /Win/.test(navigator.platform) ? 'win' : IOS ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other';
+  if (navigator.serial) { $('#btnSerial').classList.add('primary'); $('#btnBle').classList.remove('primary'); }
+  if (MAC) {
+    if (!navigator.serial) banner('Na Macu otwórz aplikację w Chrome lub Edge: Safari i Firefox nie mają Portu COM. Albo użyj mostu („Inne urządzenie”) z telefonu z Androidem.', 'info', { label: 'Inne urządzenie', fn: () => bridge.dialog() });
+    else if (store.get('macHint', '') !== '1') { store.set('macHint', '1'); banner('MacBook: sparuj adapter w Ustawieniach systemu → Bluetooth (PIN 1234 albo 0000), potem naciśnij „Port COM” i wybierz port adaptera (OBDII, Vgate). Most nie jest potrzebny.', 'info'); }
+    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Diagnoza, 2 Błędy, S skan. */
+    document.addEventListener('keydown', e => {
+      if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
+      if (e.key === '1') $('.tabs button[data-tab="diag"]').click();
+      else if (e.key === '2') $('.tabs button[data-tab="errors"]').click();
+      else if ((e.key === 's' || e.key === 'S') && elm && !scanning && (currentTab === 'diag' || currentTab === 'errors')) runScan(false);
+    });
+    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Diagnoza · <kbd>2</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
+  }
   const mostCode = new URLSearchParams(location.search).get('most');
   if (mostCode) {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}

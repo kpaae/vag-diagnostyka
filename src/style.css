@@ -322,3 +322,30 @@ details.help a { color: var(--accent); }
 
 .kphase.akgo { font-size: 18px; font-weight: 600; text-align: center; padding: 14px; }
 .kphase.akgo[data-go='1'] { background: color-mix(in srgb, var(--ok) 18%, var(--surface)); border-color: var(--ok); font-size: 24px; }
+
+/* ---------- widok prosty (Diagnoza + Błędy) i Mac ---------- */
+.tabrow { display: flex; align-items: center; gap: 8px; }
+.tabrow .tabs { flex: 1 1 auto; min-width: 0; }
+.tabmore { appearance: none; flex: none; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 13px/1 var(--f-body); border-radius: 999px; padding: 8px 12px; cursor: pointer; }
+.tabmore:hover { color: var(--ink); border-color: var(--muted); }
+.tabmore[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); }
+body.simple .tabs button.adv:not([aria-selected="true"]) { display: none; }
+.dg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.dg-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (min-width: 960px) { .dg-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; } .dg-col { gap: 16px; } }
+.dg-sum { margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.dg-codes { list-style: none; margin: 0; padding: 0; }
+.dg-code { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); align-items: start; }
+.dg-code code { font: 600 14px var(--f-mono); }
+.dg-code b { font-weight: 600; font-size: 14px; display: block; }
+.dg-code small { display: block; margin-top: 2px; font-size: 12.5px; }
+.dg-code.key code { color: var(--crit); }
+.dg-code.key { background: color-mix(in srgb, var(--crit) 7%, transparent); margin-inline: -8px; padding-inline: 8px; border-radius: 6px; }
+.card-h .n .btn { font-family: var(--f-body); letter-spacing: 0; }
+body[data-platform="mac"] { -webkit-font-smoothing: antialiased; }
+body[data-platform="mac"] .btn, body[data-platform="mac"] .tabs button, body[data-platform="mac"] .tabmore { cursor: pointer; }
+body[data-platform="mac"] .btn:not(:disabled):hover { filter: brightness(1.08); }
+body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
+.kbdhint { font: 500 12px var(--f-body); color: var(--muted); }
+.kbdhint kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--surface); }
+@media (max-width: 520px) { .tabmore { display: none; } }

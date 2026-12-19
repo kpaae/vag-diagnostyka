@@ -338,6 +338,33 @@ details.help a { color: var(--accent); }
 
 .kphase.akgo { font-size: 18px; font-weight: 600; text-align: center; padding: 14px; }
 .kphase.akgo[data-go='1'] { background: color-mix(in srgb, var(--ok) 18%, var(--surface)); border-color: var(--ok); font-size: 24px; }
+
+/* ---------- widok prosty (Diagnoza + Błędy) i Mac ---------- */
+.tabrow { display: flex; align-items: center; gap: 8px; }
+.tabrow .tabs { flex: 1 1 auto; min-width: 0; }
+.tabmore { appearance: none; flex: none; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 13px/1 var(--f-body); border-radius: 999px; padding: 8px 12px; cursor: pointer; }
+.tabmore:hover { color: var(--ink); border-color: var(--muted); }
+.tabmore[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); }
+body.simple .tabs button.adv:not([aria-selected="true"]) { display: none; }
+.dg-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.dg-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (min-width: 960px) { .dg-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; } .dg-col { gap: 16px; } }
+.dg-sum { margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.dg-codes { list-style: none; margin: 0; padding: 0; }
+.dg-code { display: grid; grid-template-columns: 7.2em minmax(0, 1fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); align-items: start; }
+.dg-code code { font: 600 14px var(--f-mono); }
+.dg-code b { font-weight: 600; font-size: 14px; display: block; }
+.dg-code small { display: block; margin-top: 2px; font-size: 12.5px; }
+.dg-code.key code { color: var(--crit); }
+.dg-code.key { background: color-mix(in srgb, var(--crit) 7%, transparent); margin-inline: -8px; padding-inline: 8px; border-radius: 6px; }
+.card-h .n .btn { font-family: var(--f-body); letter-spacing: 0; }
+body[data-platform="mac"] { -webkit-font-smoothing: antialiased; }
+body[data-platform="mac"] .btn, body[data-platform="mac"] .tabs button, body[data-platform="mac"] .tabmore { cursor: pointer; }
+body[data-platform="mac"] .btn:not(:disabled):hover { filter: brightness(1.08); }
+body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
+.kbdhint { font: 500 12px var(--f-body); color: var(--muted); }
+.kbdhint kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--surface); }
+@media (max-width: 520px) { .tabmore { display: none; } }
 </style>
 <div class="wrap">
   <header class="top">
@@ -345,12 +372,12 @@ details.help a { color: var(--accent); }
       <span class="mark">VAG</span>
       <div>
         <h1>Diagnostyka</h1>
-        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-11-30 12:28 UTC</p>
+        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-19 13:31 UTC</p>
       </div>
     </div>
     <div class="conn">
       <span id="connChip" class="chip"><span>Rozłączony</span></span>
-      <button id="btnBle" class="btn primary" type="button">Bluetooth</button>
+      <button id="btnBle" class="btn primary" type="button">Bluetooth LE</button>
       <button id="btnSerial" class="btn" type="button">Port COM</button>
       <button id="btnBridge" class="btn" type="button">Inne urządzenie</button>
       <button id="btnDisc" class="btn ghost" type="button" hidden>Rozłącz</button>
@@ -361,21 +388,25 @@ details.help a { color: var(--accent); }
 </div>
 
 <div class="tabbar">
-  <div class="wrap">
+  <div class="wrap tabrow">
     <nav class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="batt" aria-selected="true">Start</button>
-      <button type="button" role="tab" data-tab="heat" aria-selected="false">Klima i temperatury</button>
-      <button type="button" role="tab" data-tab="live" aria-selected="false">Wszystkie dane</button>
+      <button type="button" role="tab" data-tab="diag" aria-selected="true">Diagnoza</button>
       <button type="button" role="tab" data-tab="errors" aria-selected="false">Błędy<span id="errBadge" class="badge" hidden></span></button>
-      <button type="button" role="tab" data-tab="log" aria-selected="false">Logi</button>
-      <button type="button" role="tab" data-tab="boost" aria-selected="false">P0299 · EPC</button>
-      <button type="button" role="tab" data-tab="tools" aria-selected="false">Narzędzia</button>
-      <button type="button" role="tab" data-tab="state" aria-selected="false">Stan</button>
+      <button type="button" role="tab" class="adv" data-tab="batt" aria-selected="false">Start</button>
+      <button type="button" role="tab" class="adv" data-tab="heat" aria-selected="false">Klima i temperatury</button>
+      <button type="button" role="tab" class="adv" data-tab="live" aria-selected="false">Wszystkie dane</button>
+      <button type="button" role="tab" class="adv" data-tab="boost" aria-selected="false">P0299 · EPC</button>
+      <button type="button" role="tab" class="adv" data-tab="log" aria-selected="false">Logi</button>
+      <button type="button" role="tab" class="adv" data-tab="tools" aria-selected="false">Narzędzia</button>
+      <button type="button" role="tab" class="adv" data-tab="state" aria-selected="false">Stan</button>
     </nav>
+    <button type="button" id="advBtn" class="tabmore" aria-pressed="false" title="Pokaż albo ukryj pozostałe zakładki">Więcej zakładek</button>
   </div>
 </div>
 
 <main class="wrap">
+  <section id="tab-diag" class="panel"><div id="diagPanel" class="pstack"></div></section>
+
   <section id="tab-live" hidden>
     <div class="toolbar">
       <div class="seg" id="groupSeg">
@@ -408,7 +439,7 @@ details.help a { color: var(--accent); }
 
   <section id="tab-heat" class="panel" hidden><div id="heatPanel" class="pstack"></div></section>
 
-  <section id="tab-batt" class="panel"><div id="battPanel" class="pstack"></div></section>
+  <section id="tab-batt" class="panel" hidden><div id="battPanel" class="pstack"></div></section>
 
   <section id="tab-errors" hidden>
     <div class="toolbar">
@@ -485,6 +516,7 @@ details.help a { color: var(--accent); }
       <ol>
         <li>Aplikacja to jeden plik HTML. Umieść go pod adresem HTTPS, np. GitHub Pages, Netlify Drop albo Cloudflare Pages. Bluetooth ze strony działa tylko przez HTTPS.</li>
         <li><b>iPhone:</b> zainstaluj przeglądarkę Bluefy z App Store, otwórz w niej adres aplikacji, włącz zapłon i naciśnij <b>Bluetooth</b>. iPhone łączy się tylko z adapterami BLE (Bluetooth 4.0+).</li>
+        <li><b>MacBook:</b> otwórz aplikację w Chrome lub Edge (Safari i Firefox nie mają Portu COM). Sparuj adapter w Ustawieniach systemu → Bluetooth (PIN zwykle 1234 lub 0000), potem naciśnij <b>Port COM</b> i wybierz port adaptera (nazwa w stylu OBDII albo Vgate, na liście jako /dev/cu…). Most nie jest potrzebny.</li>
         <li><b>Windows:</b> otwórz aplikację w Chrome lub Edge. Adapter BLE: przycisk <b>Bluetooth</b>. Klasyczny adapter Bluetooth najpierw sparuj w ustawieniach Windows (PIN zwykle 1234 lub 0000), potem naciśnij <b>Port COM</b> i wybierz port „Standard Serial over Bluetooth”.</li>
         <li>Po połączeniu aplikacja sama skanuje moduły i zbiera błędy. Kasowanie błędów zawsze wymaga potwierdzenia.</li>
         <li>Kolory progów są orientacyjne. Nie zastępują danych serwisowych konkretnego silnika.</li>
@@ -507,7 +539,7 @@ details.help a { color: var(--accent); }
 </main>
 
 <script>
-const APP_VERSION = '2026-11-30 12:28 UTC';
+const APP_VERSION = '2026-12-19 13:31 UTC';
 /* ===== VAG Diagnostyka – rdzeń: ELM327 / OBD-II / UDS / symulator ===== */
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -3881,10 +3913,128 @@ function createBatt(api) {
   const fastKeys = () => st.run === 'crank' && (st.startAt == null || tNow() - st.startAt < 3) ? ['rpm', 'ecuV'] : null;
   /* Wolne odczyty (status błędu ok. 1,5 s, skan) wstrzymane od gotowości do rozruchu do 10 s po uruchomieniu silnika. */
   const hold = () => st.run === 'crank' && (st.startAt == null || tNow() - st.startAt < 10);
-  let curTab = 'batt';
+  let curTab = '';
   function onTab(t) { curTab = t; if (t === 'batt') { lastKey(); ui(); errorsUi(); misUi(); } }
   function stopAll() { if (st.run) { st.lostConn = !api.elm(); stop(false); } st.auto = false; if (st.scan.running) st.scan.stopReq = true; }
   return { render, tick, keysFor, onTab, stopAll, onConnect, fastKeys, hold, errorsUi, busy: () => !!st.run || st.busy };
+}
+
+/* ===== Diagnoza: jeden prosty ekran z błędami i tym, co teraz testujemy (P2563, P0236, ciśnienia, turbo, wastegate, zasilanie) ===== */
+function createDiag(api) {
+  const $ = s => document.querySelector(s);
+  const { esc, fmtNum } = api;
+  const f = (v, d = 1) => (v == null || !isFinite(v)) ? '—' : fmtNum(v, d);
+  const LV = { ok: 'OK', warn: 'Uwaga', crit: 'Problem', info: 'Info', na: 'Brak danych' };
+  const KEYS = ['rpm', 'speed', 'pedal', 'load', 'ecuV', 'coolant', 'baro', 'baroU', 'chgU', 'chgUsp', 'mapU', 'mapUsp', 'wgU', 'wgUsp', 'turboU'];
+  const WATCH = { P2563: 'P2563 · czujnik położenia wastegate', P0236: 'P0236 · czujnik ciśnienia doładowania' };
+  let cur = 'diag';
+  const set = (id, html) => { const h = $(id); if (h && h.dataset.h !== html) { h.innerHTML = html; h.dataset.h = html; } };
+  const checks = list => `<ul class="checks">${list.map(c => `<li><span class="vd ${c.lvl}">${LV[c.lvl]}</span><div><b>${esc(c.title)}</b><p>${esc(c.text)}</p></div></li>`).join('')}</ul>`;
+  const V = (lvl, title, text) => ({ lvl, title, text });
+  const mini = (label, val, unit, s) => `<div class="mini"${s ? ` data-s="${s}"` : ''}><span>${esc(label)}</span><b>${val}</b><small>${esc(unit)}</small></div>`;
+
+  /* ---------- błędy ---------- */
+  function errorsUi() {
+    const h = $('#dgErr'); if (!h) return;
+    const R = api.report(), on = !!api.elm(), scanning = api.scanning();
+    const b = $('#dgScan'); if (b) { b.disabled = !on || scanning; b.textContent = scanning ? 'Skanuję…' : 'Skanuj ponownie'; }
+    if (!on) { set('#dgErr', '<p class="small muted">Połącz adapter. Skan błędów rusza sam po połączeniu.</p>'); return; }
+    const o = R.obd, mods = R.modules || [], rd = R.readiness;
+    const obd = o ? [...(o.stored || []).map(c => ({ code: c.code, desc: c.desc, tag: 'zapisany', mod: 'Silnik (OBD)' })), ...(o.pending || []).map(c => ({ code: c.code, desc: c.desc, tag: 'oczekujący', mod: 'Silnik (OBD)' }))] : [];
+    const mc = mods.flatMap(m => (m.dtcs || []).map(d => ({ code: d.full || d.code, desc: d.desc, tag: (d.flags || []).filter(x => !/^status/.test(x)).join(', '), mod: `${m.name}` })));
+    const base = c => ((String(c.code).toUpperCase().match(/[PCBU][0-9A-F]{4}/) || [String(c.code)])[0]), modSet = new Set(mc.map(base));
+    const all = [...obd.filter(c => !modSet.has(base(c))), ...mc];
+    const pl = n => n === 1 ? 'kod' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 > 20)) ? 'kody' : 'kodów';
+    const watched = c => Object.keys(WATCH).some(k => String(c.code).toUpperCase().includes(k));
+    all.sort((a, b2) => watched(b2) - watched(a));
+    const head = `<p class="dg-sum"><span class="vd ${rd ? (rd.mil ? 'crit' : 'ok') : 'na'}">${rd ? (rd.mil ? 'MIL świeci' : 'MIL zgaszona') : 'MIL ?'}</span> `
+      + (o || mods.length ? `<b>${all.length ? all.length + ' ' + pl(all.length) : 'Brak zapisanych kodów'}</b>` : '<span class="muted">Skan w toku…</span>') + '</p>';
+    const rows = all.map(c => `<li class="dg-code${watched(c) ? ' key' : ''}"><code>${esc(c.code)}</code><div><b>${c.desc ? esc(c.desc) : '<span class="muted">brak opisu w bazie</span>'}</b><small class="muted">${esc(c.mod)}${c.tag ? ' · ' + esc(c.tag) : ''}</small></div></li>`).join('');
+    set('#dgErr', head + (rows ? `<ul class="dg-codes">${rows}</ul>` : ''));
+  }
+
+  /* ---------- strażnik P2563 i P0236 ---------- */
+  function guardUi() {
+    const card = $('#dgGuardCard'); if (!card) return;
+    const vag = api.brand() === 'vag'; card.hidden = !vag; if (!vag) return;
+    const s = api.p2Sum(), hex = v => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+    const line = (name, st) => {
+      if (st === undefined) return V('na', name, 'Czekam na pierwszy odczyt statusu.');
+      if (!st) return V('ok', name, 'Brak błędu w pamięci sterownika.');
+      const lvl = st & 0x01 ? 'crit' : 'warn';
+      return V(lvl, name, `Status ${hex(st)}: ${s.bits(st)}.`);
+    };
+    const L = [line(WATCH.P2563, s.ready ? s.st : undefined), line(WATCH.P0236, s.ready ? s.oth['0066FB'] : undefined)];
+    if (s.ready) L.push(V(s.ev ? 'crit' : 'info', 'W tym połączeniu', s.ev ? `Test P2563 nie przeszedł ${s.ev}×. Zdarzenia zapisują się do logów.` : 'Test P2563 jeszcze nie zgłosił niepowodzenia.'));
+    if (s.cyc) L.push(V('info', 'Ostatni cykl zapłonu', s.cyc));
+    set('#dgGuard', checks(L));
+  }
+
+  /* ---------- ciśnienia na żywo ---------- */
+  function liveUi() {
+    const on = !!api.elm(), v = on ? api.vals() : {};
+    const baro = v.baroU ?? v.baro;
+    const dl = v.chgU != null && baro != null ? v.chgU - baro : null;
+    const idle = (v.rpm ?? 0) >= 400 && (v.rpm ?? 0) < 1100 && (v.speed ?? 0) < 3;
+    const light = (v.rpm ?? 0) >= 400 && (v.pedal == null || v.pedal < 24) && (v.mapU == null || v.mapU < 60);
+    const run = (v.rpm ?? 0) >= 400, off = on && v.rpm != null && v.rpm < 100;
+    const sDl = dl == null ? '' : (off ? (Math.abs(dl) > 3 ? 'crit' : '') : light ? (dl > 10 ? 'crit' : dl > 6 ? 'warn' : '') : '');
+    const sTu = v.turboU != null && idle && v.turboU > 25 ? (v.turboU > 40 ? 'crit' : 'warn') : '';
+    const wgd = v.wgU != null && v.wgUsp != null ? v.wgU - v.wgUsp : null;
+    const sWg = wgd != null && run && Math.abs(wgd) > 10 ? 'warn' : '';
+    const sU = v.ecuV == null ? '' : run ? (v.ecuV < 13 ? 'warn' : '') : (v.ecuV < 11.7 ? 'crit' : v.ecuV < 12.2 ? 'warn' : '');
+    set('#dgLive', [
+      mini('Przed przepustnicą', f(v.chgU, 0), 'kPa'), mini('Atmosferyczne', f(baro, 0), 'kPa'),
+      mini('Różnica (przed − atm.)', dl == null ? '—' : (dl > 0 ? '+' : '') + f(dl, 1), 'kPa', sDl),
+      mini('Kolektor (MAP)', f(v.mapU, 0), 'kPa'), mini('Kolektor zadane', f(v.mapUsp, 0), 'kPa'),
+      mini('Obroty turbo', f(v.turboU, 0), 'tys./min', sTu),
+      mini('Wastegate', f(v.wgU, 0), '%', sWg), mini('Wastegate zadane', f(v.wgUsp, 0), '%'),
+      mini('Napięcie (sterownik)', f(v.ecuV, 2), 'V', sU), mini('Obroty', f(v.rpm, 0), 'obr/min'), mini('Płyn', f(v.coolant, 0), '°C'), mini('Prędkość', f(v.speed, 0), 'km/h')
+    ].join(''));
+    const L = [];
+    if (!on) L.push(V('na', 'Ocena ciśnień', 'Połącz adapter i włącz zapłon.'));
+    else {
+      if (dl == null) L.push(V('na', 'Przed przepustnicą a atmosfera', 'Brak odczytu czujnika przed przepustnicą (tylko Simos18 przez UDS).'));
+      else if (off) L.push(Math.abs(dl) <= 3 ? V('ok', 'Silnik wyłączony: czujniki zgodne', `Różnica ${f(dl, 1)} kPa. Przy zgaszonym silniku powinny pokazywać to samo (do 3 kPa).`) : V('crit', 'Silnik wyłączony: czujniki się różnią', `Różnica ${f(dl, 1)} kPa przy zgaszonym silniku. To wskazuje na czujnik albo jego przewód, nie na turbo.`));
+      else if (!light) L.push(V('na', 'Przed przepustnicą a atmosfera', 'Oceniam tylko na biegu jałowym i w lekkiej jeździe. Pod gazem ciśnienie rośnie normalnie.'));
+      else if (dl <= 6) L.push(V('ok', 'Przed przepustnicą a atmosfera', `Różnica ${f(dl, 1)} kPa. Na jałowym i w lekkiej jeździe powinny być prawie równe (do ok. 6 kPa).`));
+      else L.push(V(dl > 10 ? 'crit' : 'warn', 'Przed przepustnicą za wysoko', `Różnica +${f(dl, 1)} kPa przy lekkim obciążeniu. W logach z 30.11 wiązało się to z szybkimi obrotami turbo na lekkim obciążeniu (ok. 15 tys. obr/min w południe, do 65 tys. wieczorem).`));
+      if (idle && v.turboU != null) L.push(v.turboU <= 25 ? V('ok', 'Turbo na jałowym', `${f(v.turboU, 0)} tys. obr/min. W południe 30.11 było ok. 15 tys.`) : V(v.turboU > 40 ? 'crit' : 'warn', 'Turbo kręci się szybko na jałowym', `${f(v.turboU, 0)} tys. obr/min. Zwykle jest tu ok. 15 tys. (norma tego auta z południa 30.11). Zapisz log i porównaj z cieplejszym dniem.`));
+      if (wgd != null && run) L.push(Math.abs(wgd) <= 10 ? V('ok', 'Wastegate podąża za zadaną', `Zadane ${f(v.wgUsp, 0)} %, rzeczywiste ${f(v.wgU, 0)} %.`) : V('warn', 'Wastegate nie dochodzi do zadanej', `Zadane ${f(v.wgUsp, 0)} %, rzeczywiste ${f(v.wgU, 0)} % (różnica ${f(wgd, 0)} p.p.). Pasuje do kodu P2563.`));
+      if (v.ecuV != null) L.push(run ? (v.ecuV >= 13.2 ? V('ok', 'Ładowanie', `${f(v.ecuV, 2)} V przy pracującym silniku.`) : V(v.ecuV < 12.8 ? 'crit' : 'warn', 'Ładowanie niskie', `${f(v.ecuV, 2)} V przy pracującym silniku (norma 13,5–14,7 V).`)) : (v.ecuV >= 12.2 ? V('ok', 'Akumulator', `${f(v.ecuV, 2)} V przy zgaszonym silniku.`) : V(v.ecuV < 11.7 ? 'crit' : 'warn', 'Akumulator słaby', `${f(v.ecuV, 2)} V przy zgaszonym silniku.`)));
+    }
+    set('#dgChecks', checks(L));
+  }
+
+  function ui() { if (cur !== 'diag') return; errorsUi(); guardUi(); liveUi(); }
+  function render() {
+    const h = $('#diagPanel'); if (!h) return;
+    h.innerHTML = `
+      <div class="dg-grid">
+        <div class="dg-col">
+          <div class="card"><div class="card-h"><h3>Błędy</h3>
+            <span class="n"><button id="dgScan" class="btn small" type="button" disabled>Skanuj ponownie</button> <button id="dgFull" class="btn small ghost" type="button">Szczegóły</button></span></div>
+            <div id="dgErr"></div></div>
+          <div class="card" id="dgGuardCard"><div class="card-h"><h3>Strażnik P2563 i P0236</h3><span class="n">status z sterownika</span></div><div id="dgGuard"></div></div>
+        </div>
+        <div class="dg-col">
+          <div class="card"><div class="card-h"><h3>Ciśnienia, turbo, zasilanie</h3><span class="n">na żywo</span></div>
+            <div class="minis" id="dgLive"></div><div id="dgChecks"></div></div>
+          <div class="card"><div class="card-h"><h3>Testy i start</h3></div>
+            <p class="small muted" style="margin:0">Poranny start, testy MAP, doładowania i nagrzewania, logi i wszystkie parametry są w pozostałych zakładkach.</p>
+            <div class="actions"><button id="dgMorning" class="btn small" type="button">Poranny start</button> <button id="dgMore" class="btn small ghost" type="button">Pokaż wszystkie zakładki</button></div></div>
+        </div>
+      </div>`;
+    $('#dgScan').onclick = () => api.rescan();
+    $('#dgFull').onclick = () => api.showTab('errors');
+    $('#dgMorning').onclick = () => api.showTab('batt');
+    $('#dgMore').onclick = () => api.setAdv(true);
+    ['#dgErr', '#dgGuard', '#dgLive', '#dgChecks'].forEach(id => { const e = $(id); if (e) delete e.dataset.h; });
+    ui();
+  }
+  const keysFor = tab => tab === 'diag' ? KEYS : null;
+  const onTab = t => { cur = t; if (t === 'diag') ui(); };
+  return { render, tick: ui, errorsUi: () => { if (cur === 'diag') errorsUi(); }, keysFor, onTab };
 }
 
 /* ===== Dziennik: zapis logów w telefonie (IndexedDB) i wysyłka do prywatnego repozytorium GitHub ===== */
@@ -4486,7 +4636,7 @@ function createBridge(api) {
   };
 
   let elm = null, tr = null, mode = null, sup = new Set();
-  let panels = null, tools = null, batt = null, bridge = null, currentTab = 'batt', lastScanAt = 0;
+  let panels = null, tools = null, batt = null, diag = null, bridge = null, currentTab = 'diag', lastScanAt = 0;
   let vals = {}, seen = {}, hist = {}, mm = {}, tiles = [];
   let polling = false, pollRun = 0, cycle = 0, rec = null, wake = null, scanning = false, connecting = false, scanAfterMorning = false;
   /* „Wszystkie dane” bez temperatur: te są w zakładce „Klima i temperatury”. */
@@ -4552,7 +4702,7 @@ function createBridge(api) {
   /* ---------- zakładki ---------- */
   $$('.tabs button').forEach(b => b.addEventListener('click', () => {
     $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
-    ['live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
+    ['diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
     currentTab = b.dataset.tab;
     /* Błędy: po wejściu w zakładkę od razu nowy skan (jeśli ostatni był ponad 20 s temu). */
     if (b.dataset.tab === 'errors' && elm && !scanning && !(batt && batt.hold()) && Date.now() - lastScanAt > 20000) runScan(false);
@@ -4560,17 +4710,27 @@ function createBridge(api) {
     if (b.dataset.tab === 'live') { sizeSparks(); updateTiles(); }
     panels && panels.onTab(currentTab);
     batt && batt.onTab(currentTab);
+    diag && diag.onTab(currentTab);
   }));
+
+  /* Widok prosty: tylko Diagnoza i Błędy. „Więcej zakładek” pokazuje resztę (zapamiętane). Aktywna zakładka zaawansowana zawsze zostaje widoczna. */
+  function setAdv(on) {
+    store.set('adv', on ? '1' : '0'); document.body.classList.toggle('simple', !on);
+    const ab = $('#advBtn'); ab.setAttribute('aria-pressed', on ? 'true' : 'false'); ab.textContent = on ? 'Tylko diagnoza' : 'Więcej zakładek';
+    if (!on && $('.tabs button.adv[aria-selected="true"]')) $('.tabs button[data-tab="diag"]').click();
+  }
+  $('#advBtn').onclick = () => setAdv(document.body.classList.contains('simple'));
+  setAdv(store.get('adv', '0') === '1');
 
   /* Elementy tylko dla VAG (doładowanie EA888, Simos18, Climatronic, gateway) chowamy przy innych markach. */
   function applyBrand() {
     const b = brand(), vag = b === 'vag';
     const bt = $('[data-tab=boost]'); if (bt) bt.hidden = !vag;
-    if (!vag && currentTab === 'boost') $('[data-tab=batt]').click();
+    if (!vag && currentTab === 'boost') $('[data-tab=diag]').click();
     const mk = $('.mark'); if (mk) mk.textContent = { vag: 'VAG', bmw: 'BMW', mitsubishi: 'MIT' }[b] || 'OBD';
     if (document.body.dataset.brand === b) return;
     document.body.dataset.brand = b;
-    panels && panels.render(); batt && batt.render(); tools && !tools.busy() && tools.render();
+    panels && panels.render(); batt && batt.render(); diag && diag.render(); tools && !tools.busy() && tools.render();
   }
 
   /* ---------- grupy i kafelki ---------- */
@@ -4661,7 +4821,7 @@ function createBridge(api) {
 
   /* ---------- odczyt na żywo ---------- */
   function activeKeys() {
-    const pk = (panels && panels.keysFor(currentTab)) || (batt && batt.keysFor(currentTab));
+    const pk = (panels && panels.keysFor(currentTab)) || (batt && batt.keysFor(currentTab)) || (diag && diag.keysFor(currentTab));
     if (pk) return pk.filter(avail);
     return (view === 'all' ? LIVE_GROUPS.map(g => g[0]) : [view]).flatMap(g => ORDER[g]).filter(avail); }
   function allKeys() { return GROUPS.flatMap(g => ORDER[g[0]]).filter(avail); }
@@ -4734,6 +4894,7 @@ function createBridge(api) {
           updateAlerts();
         }
         batt && batt.tick();
+        diag && diag.tick();
         panels && panels.tick();   // testy w panelach zbierają próbki z każdego cyklu
       } catch (err) { logLine('! ' + err.message); }
       cycle++;
@@ -5076,7 +5237,7 @@ function createBridge(api) {
   }
   function clearFoot(id, label) { return `<div class="cardfoot" data-foot="${id}"><button class="btn small" type="button" data-clear="${id}">${label}</button></div>`; }
   function renderObd() {
-    batt && batt.errorsUi();
+    batt && batt.errorsUi(); diag && diag.errorsUi();
     const o = report.obd, host = $('#obdDtc');
     if (!o) { host.innerHTML = `<p class="muted">${elm ? 'Odczyt w toku…' : 'Jeszcze nie odczytano.'}</p>`; return; }
     const sec = (label, list, note) => {
@@ -5097,7 +5258,7 @@ function createBridge(api) {
       ${total ? clearFoot('obd', 'Kasuj kody silnika (OBD)') : ''}`;
   }
   function renderModules() {
-    batt && batt.errorsUi();
+    batt && batt.errorsUi(); diag && diag.errorsUi();
     $('#modTitle').firstChild.textContent = `Moduły ${BRAND_NAMES[brand()]} `;
     const host = $('#modules');
     if (!report.modules.length) { host.innerHTML = `<p class="muted">${scanning ? 'Skanowanie…' : 'Jeszcze nie skanowano.'}</p>`; updateBadge(); return; }
@@ -5450,7 +5611,16 @@ function createBridge(api) {
     p2Info: () => { const h = (p2.hist || []).find(x => !x.note && x.u != null && (x.rpm ?? 0) < 100); return h ? { u: h.u, ect: h.ect } : null; },
     ensurePolling: () => { if (!polling) startPolling(); }
   });
+  diag = createDiag({
+    elm: () => elm, vals: () => vals, esc, fmtNum, report: () => report, scanning: () => scanning, brand: () => brand(),
+    rescan: () => { if (elm && !scanning) runScan(false); },
+    showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); },
+    setAdv,
+    p2Sum: () => ({ ready: !!(p2 && p2.elm === elm && p2.st !== undefined), st: p2 && p2.st, oth: (p2 && p2.oth) || {}, ev: (p2 && p2.ev || []).length, bits: p2Bits,
+      cyc: (() => { const cs = (p2 && p2.cyc || []).filter(c => c.done != null); return cs.length ? p2CycText(cs[cs.length - 1]) : ''; })() })
+  });
   batt.render();
+  diag.render();
   tools.render();
   applyBrand();
   bridge = createBridge({
@@ -5465,6 +5635,22 @@ function createBridge(api) {
   buildTiles();
   if (!navigator.serial) $('#btnSerial').hidden = true;
   if (!navigator.bluetooth) $('#btnBle').hidden = true;
+  /* Komputer (Mac, Windows): z Portem COM łączymy się bezpośrednio, bez mostu. Port COM jest wtedy głównym przyciskiem. */
+  const MAC = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
+  document.body.dataset.platform = MAC ? 'mac' : /Win/.test(navigator.platform) ? 'win' : IOS ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'other';
+  if (navigator.serial) { $('#btnSerial').classList.add('primary'); $('#btnBle').classList.remove('primary'); }
+  if (MAC) {
+    if (!navigator.serial) banner('Na Macu otwórz aplikację w Chrome lub Edge: Safari i Firefox nie mają Portu COM. Albo użyj mostu („Inne urządzenie”) z telefonu z Androidem.', 'info', { label: 'Inne urządzenie', fn: () => bridge.dialog() });
+    else if (store.get('macHint', '') !== '1') { store.set('macHint', '1'); banner('MacBook: sparuj adapter w Ustawieniach systemu → Bluetooth (PIN 1234 albo 0000), potem naciśnij „Port COM” i wybierz port adaptera (OBDII, Vgate). Most nie jest potrzebny.', 'info'); }
+    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Diagnoza, 2 Błędy, S skan. */
+    document.addEventListener('keydown', e => {
+      if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
+      if (e.key === '1') $('.tabs button[data-tab="diag"]').click();
+      else if (e.key === '2') $('.tabs button[data-tab="errors"]').click();
+      else if ((e.key === 's' || e.key === 'S') && elm && !scanning && (currentTab === 'diag' || currentTab === 'errors')) runScan(false);
+    });
+    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Diagnoza · <kbd>2</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
+  }
   const mostCode = new URLSearchParams(location.search).get('most');
   if (mostCode) {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}

@@ -426,7 +426,7 @@ function createBatt(api) {
   const fastKeys = () => st.run === 'crank' && (st.startAt == null || tNow() - st.startAt < 3) ? ['rpm', 'ecuV'] : null;
   /* Wolne odczyty (status błędu ok. 1,5 s, skan) wstrzymane od gotowości do rozruchu do 10 s po uruchomieniu silnika. */
   const hold = () => st.run === 'crank' && (st.startAt == null || tNow() - st.startAt < 10);
-  let curTab = 'batt';
+  let curTab = '';
   function onTab(t) { curTab = t; if (t === 'batt') { lastKey(); ui(); errorsUi(); misUi(); } }
   function stopAll() { if (st.run) { st.lostConn = !api.elm(); stop(false); } st.auto = false; if (st.scan.running) st.scan.stopReq = true; }
   return { render, tick, keysFor, onTab, stopAll, onConnect, fastKeys, hold, errorsUi, busy: () => !!st.run || st.busy };

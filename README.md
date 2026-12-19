@@ -4,6 +4,12 @@ Webowa aplikacja diagnostyczna dla aut grupy VAG (VW, Audi, Seat/Cupra, Škoda) 
 
 **Uruchom:** https://kpaae.github.io/vag-diagnostyka/
 
+## Widok prosty i MacBook
+
+Domyślnie widać tylko dwie zakładki: **Diagnoza** (błędy, strażnik P2563 i P0236, ciśnienia przed przepustnicą i w kolektorze, obroty turbo, wastegate, napięcie z krótką oceną) i **Błędy** (pełny skan). Przycisk „Więcej zakładek” pokazuje resztę (Start, Klima i temperatury, Wszystkie dane, P0299 · EPC, Logi, Narzędzia, Stan); wybór jest zapamiętany.
+
+Na komputerze (Mac, Windows) przyciskiem głównym jest **Port COM** i łączymy się bezpośrednio z adapterem, bez mostu. Na Macu: Chrome lub Edge, adapter sparowany w Ustawieniach systemu → Bluetooth. Safari i Firefox nie mają Web Serial, tam zostaje most („Inne urządzenie”). Skróty na Macu: `1` Diagnoza, `2` Błędy, `S` skanuj.
+
 ## Układ zakładek
 
 1. **Start**: napięcia (sterownik i gniazdo OBD), błędy na start (kontrolka MIL, kody OBD silnika, błędy modułów z ostatniego skanu), wypadanie zapłonów (liczniki z trybu 06, co minutę przy pracującym silniku), poranny start i testy akumulatora. W autach VAG także odczyt danych akumulatora z gatewaya i przewodnik rejestracji.
