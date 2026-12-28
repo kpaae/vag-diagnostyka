@@ -34,18 +34,18 @@ const isSimos18 = f => /^Simos18/.test(f || '');
 
 /* Numery VAG spoza baz sterowników, znane z pojedynczych raportów VCDS (tylko pomocniczo, bez pewności). */
 const VAG_REPORTED = {
-  922631: 'Kontrolka wyboru profilu jazdy, zwarcie do masy (B1428 11). Opis z jednego raportu VCDS z forum SEAT Ibiza Mk5, niepotwierdzony w innym źródle'
+'09:922631': 'Prawdopodobnie: kontrolka wyboru profilu jazdy, zwarcie do masy (B1428 11). Jedno źródło: wpis z działu Ibiza Mk5 na forum, bez podanego modelu auta; niepotwierdzone'
 };
 
 /* Błąd z modułu VAG: numer VAG + ewentualnie kod z bazy sterownika. Surowe bajty zostają w d.raw. */
-function resolveVagDtc(d, family, isEngine) {
+function resolveVagDtc(d, family, isEngine, addr) {
   const n = parseInt(d.raw, 16);
   const o = { ...d, vagNo: n, saeGuess: d.full };
   const hit = isEngine && isSimos18(family) ? SIMOS18_DTC[n] : null;
   if (hit) {
     const code = hit[0].slice(0, 5), ftb = hit[0].slice(5);
-    Object.assign(o, { code, ftb, full: `${n} · ${code} ${ftb}`, desc: DTC_DESC[code] && ftb === '00' ? DTC_DESC[code] : hit[1], descEn: hit[1], dbSrc: 'Simos18' });
-  } else Object.assign(o, { code: String(n), full: String(n), desc: isEngine ? '' : (VAG_REPORTED[n] || ''), vagOnly: true });
+    Object.assign(o, { code, ftb, full: `${n} · ${code} ${ftb}`, desc: DTC_DESC[code] && ftb === '00' ? DTC_DESC[code] : 'Opis tylko po angielsku: ' + hit[1], descEn: code === 'P2261' ? '' : hit[1], dbSrc: 'Simos18' });
+  } else Object.assign(o, { code: String(n), full: String(n), desc: isEngine ? '' : (VAG_REPORTED[`${addr}:${n}`] || ''), vagOnly: true });
   return o;
 }
 
@@ -87,9 +87,9 @@ function vagContextText(c) {
   const L = [];
   if (c.freq != null) L.push(`wystąpień: ${c.freq === 255 ? '255 lub więcej' : c.freq}`);
   if (c.priority != null) L.push(`priorytet: ${c.priority}`);
-  if (c.km != null) L.push(`przebieg: ${nf(c.km)} km${c.kmAgo != null ? ` (${c.kmAgo === 0 ? 'teraz' : nf(c.kmAgo) + ' km temu'})` : ''}`);
-  if (c.time) L.push(`czas: ${c.time} (zegar auta)`);
-  if (c.aging != null) L.push(`licznik zapomnienia: ${c.aging}`);
+  if (c.km != null) L.push(`pierwszy zapis przy: ${nf(c.km)} km${c.kmAgo != null ? ` (${c.kmAgo === 0 ? 'teraz' : nf(c.kmAgo) + ' km temu'})` : ''}`);
+  if (c.time) L.push(`data pierwszego zapisu: ${c.time} (zegar auta)`);
+  if (c.aging != null) L.push(`licznik starzenia przy zapisie: ${c.aging}${c.aging === 255 ? ' (prawdopodobnie brak danych)' : ''}`);
   return L.join(' · ');
 }
 
@@ -110,6 +110,14 @@ const SIMOS18_DIDS = [
   [0x13CA, 'Ciśnienie atmosferyczne', 'kPa', 2, 0, x => x / 120.60176665439],
   [0x39A2, 'Wastegate', '%', 2, 0, x => 100 - x / 100, 0x39A3],
   [0x39A3, 'Wastegate zadany', '%', 2, 0, x => 100 - x / 100],
+  /* Czujnik położenia wastegate w woltach. Numery z ramki zamrożonej P2563 (rekord 71). Skala 5 V / 32768 i nazwy są
+     ZAŁOŻONE (porównanie z ramką tego błędu z Audi A3 1.8 TFSI). Jeden krok pomiaru to 0x40, ok. 10 mV. Odczyt na żywo niesprawdzony na aucie. */
+  [0x3EA8, 'Wastegate: napięcie czujnika (skala założona)', 'V', 2, 0, x => x * 5 / 32768, 0x3EAB],
+  [0x3EAB, 'Wastegate: wyuczone zamknięcie (skala założona)', 'V', 2, 0, x => x * 5 / 32768],
+  [0x3EA9, 'Wastegate: wysterowanie silnika (surowo)', '', 2, 1, x => x],
+  [0x3EAA, 'Wastegate: 3EAA (surowo)', '', 1, 0, x => x],
+  [0x3EA6, 'Wastegate: 3EA6 (surowo)', '', 2, 1, x => x],
+  [0x3EA7, 'Wastegate: 3EA7 (surowo)', '', 2, 1, x => x],
   [0x1040, 'Obroty turbosprężarki', 'tys. obr/min', 2, 0, x => x / 163.84],
   [0x2032, 'Przepływ powietrza', 'kg/h', 2, 0, x => x],
   [0x1001, 'Temperatura dolotu', '°C', 1, 0, x => x * 0.75 - 48],

@@ -5,7 +5,7 @@
   const ORDER = {
     silnik: ['rpm', 'speed', 'load', 'absload', 'tps', 'pedal', 'pedalRel', 'timing', 'tqDem', 'tqAct', 'tqU', 'tqUsp', 'fuelRate', 'fuelLvl', 'ecuV', 'adapterV', 'runTime'],
     chlodzenie: ['coolant', 'coolant2', 'oil', 'iat', 'iatRise', 'ambient', 'cat1', 'cat2'],
-    doladowanie: ['boost', 'boostTarget', 'boostDev', 'wgCmd', 'wgAct', 'map', 'mapX', 'boostCmdAbs', 'boostActAbs', 'baro', 'baroU', 'mapU', 'mapUsp', 'chgU', 'chgUsp', 'wgU', 'wgUsp', 'turboU', 'compIn', 'maf'],
+    doladowanie: ['boost', 'boostTarget', 'boostDev', 'wgCmd', 'wgAct', 'map', 'mapX', 'boostCmdAbs', 'boostActAbs', 'baro', 'baroU', 'mapU', 'mapUsp', 'chgU', 'chgUsp', 'wgU', 'wgUsp', 'wgV', 'wgVl', 'wgDuty', 'turboU', 'compIn', 'maf'],
     mieszanka: ['lambdaA', 'lambdaV', 'lambdaCmd', 'lambdaDev', 'trimTotal', 'stft1', 'ltft1', 'stft2', 'ltft2', 'fuelSys', 'railP', 'railPabs', 'injTiming', 'o2s2', 'o2s2trim', 'lambdaI', 'lambdaVv']
   };
   const WIDE = { rpm: {}, coolant: {}, boost: { target: 'boostTarget' }, lambdaA: { target: 'lambdaCmd' }, lambdaV: { target: 'lambdaCmd' }, trimTotal: { zero: true } };
@@ -21,6 +21,7 @@
   [['baroU', 0x13CA, 'Atmosferyczne (sterownik)', 'kPa', 1, 80, 110, 'doladowanie'], ['mapU', 0x39C0, 'Kolektor (MAP), rzeczywiste', 'kPa', 1, 0, 300, 'doladowanie'], ['mapUsp', 0x39C1, 'Kolektor (MAP), zadane', 'kPa', 1, 0, 300, 'doladowanie'],
    ['chgU', 0x202A, 'Przed przepustnicą, rzeczywiste', 'kPa', 1, 0, 300, 'doladowanie'], ['chgUsp', 0x2029, 'Przed przepustnicą, zadane', 'kPa', 1, 0, 300, 'doladowanie'],
    ['wgU', 0x39A2, 'Wastegate, położenie rzeczywiste', '%', 1, 0, 100, 'doladowanie'], ['wgUsp', 0x39A3, 'Wastegate, położenie zadane', '%', 1, 0, 100, 'doladowanie'],
+   ['wgV', 0x3EA8, 'Wastegate, napięcie czujnika (skala założona)', 'V', 3, 0, 5, 'doladowanie'], ['wgVl', 0x3EAB, 'Wastegate, wyuczone zamknięcie (skala założona)', 'V', 3, 0, 5, 'doladowanie'], ['wgDuty', 0x3EA9, 'Wastegate, wysterowanie silnika (surowo)', '', 0, -32768, 32767, 'doladowanie'],
    ['turboU', 0x1040, 'Obroty turbosprężarki', 'tys. obr/min', 0, 0, 250, 'doladowanie'],
    ['tqU', 0x437C, 'Moment rzeczywisty', 'Nm', 0, 0, 400, 'silnik'], ['tqUsp', 0x4380, 'Moment żądany', 'Nm', 0, 0, 400, 'silnik']].forEach(([key, did, name, unit, d, min, max, g]) => {
     CAT[key] = { key, name, unit, d, min, max, g, special: true, uds: did, when: () => udsPr.ok.has(did) };
@@ -44,9 +45,9 @@
   };
 
   let elm = null, tr = null, mode = null, sup = new Set();
-  let panels = null, tools = null, batt = null, diag = null, bridge = null, currentTab = 'diag', lastScanAt = 0;
+  let panels = null, tools = null, batt = null, diag = null, next = null, bridge = null, currentTab = 'next', lastScanAt = 0;
   let vals = {}, seen = {}, hist = {}, mm = {}, tiles = [];
-  let polling = false, pollRun = 0, cycle = 0, rec = null, wake = null, scanning = false, connecting = false, scanAfterMorning = false;
+  let polling = false, pollRun = 0, cycle = 0, rec = null, wake = null, scanning = false, connecting = false, connFail = null, scanAfterMorning = false;
   /* „Wszystkie dane” bez temperatur: te są w zakładce „Klima i temperatury”. */
   const LIVE_GROUPS = GROUPS.filter(g => g[0] !== 'chlodzenie');
   let view = store.get('group', 'all'); if (!['silnik', 'doladowanie', 'mieszanka', 'all'].includes(view)) view = 'all';
@@ -55,10 +56,14 @@
   const sess = { on: false, log: [], id: null, ok: false };
   let journal = null;
   function sessStart() { sess.on = true; sess.log = []; sess.id = Date.now() + '-komunikacja'; sess.ok = false; }
-  function sessSave(final) {
+  function sessSave(final, hold) {
     if (!journal || !sess.log.length) return;
-    journal.add('komunikacja', sess.ok ? 'Log komunikacji' : 'Log nieudanego połączenia', sess.log.join('\n'), { id: sess.id, quiet: !final });
+    /* Nieudane próby: jeden plik na dzień zamiast osobnego pliku na każdą. */
+    if (!sess.ok) { if (final) { const d = new Date(+sess.id.split('-')[0]); journal.add('komunikacja', 'Nieudane połączenia z tego dnia', `--- ${d.toLocaleTimeString('pl-PL')} · wersja ${APP_VERSION}\n` + sess.log.join('\n'), { id: `${d.toISOString().slice(0, 10)}-nieudane`, append: true }); } return; }
+    journal.add('komunikacja', sess.ok ? 'Log komunikacji' : 'Log nieudanego połączenia', sess.log.join('\n'), { id: sess.id, quiet: !final, hold });
   }
+  /* Log udanej sesji co 2 min do pamięci telefonu (bez wysyłki): 19.12 przepadł, bo zapisywał się dopiero przy rozłączeniu. */
+  setInterval(() => { if (sess.on && sess.ok) sessSave(false, true); }, 120000);
   function sessEnd() {
     if (!sess.on) return;
     if (journal && sess.ok) journal.regStop(CAT);
@@ -110,7 +115,7 @@
   /* ---------- zakładki ---------- */
   $$('.tabs button').forEach(b => b.addEventListener('click', () => {
     $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
-    ['diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
+    ['next', 'diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
     currentTab = b.dataset.tab;
     /* Błędy: po wejściu w zakładkę od razu nowy skan (jeśli ostatni był ponad 20 s temu). */
     if (b.dataset.tab === 'errors' && elm && !scanning && !(batt && batt.hold()) && Date.now() - lastScanAt > 20000) runScan(false);
@@ -118,14 +123,14 @@
     if (b.dataset.tab === 'live') { sizeSparks(); updateTiles(); }
     panels && panels.onTab(currentTab);
     batt && batt.onTab(currentTab);
-    diag && diag.onTab(currentTab);
+    diag && diag.onTab(currentTab); next && next.onTab(currentTab);
   }));
 
   /* Widok prosty: tylko Diagnoza i Błędy. „Więcej zakładek” pokazuje resztę (zapamiętane). Aktywna zakładka zaawansowana zawsze zostaje widoczna. */
   function setAdv(on) {
     store.set('adv', on ? '1' : '0'); document.body.classList.toggle('simple', !on);
-    const ab = $('#advBtn'); ab.setAttribute('aria-pressed', on ? 'true' : 'false'); ab.textContent = on ? 'Tylko diagnoza' : 'Więcej zakładek';
-    if (!on && $('.tabs button.adv[aria-selected="true"]')) $('.tabs button[data-tab="diag"]').click();
+    const ab = $('#advBtn'); ab.setAttribute('aria-pressed', on ? 'true' : 'false'); ab.textContent = on ? 'Mniej zakładek' : 'Więcej zakładek';
+    if (!on && $('.tabs button.adv[aria-selected="true"]')) $('.tabs button[data-tab="next"]').click();
   }
   $('#advBtn').onclick = () => setAdv(document.body.classList.contains('simple'));
   setAdv(store.get('adv', '0') === '1');
@@ -138,7 +143,7 @@
     const mk = $('.mark'); if (mk) mk.textContent = { vag: 'VAG', bmw: 'BMW', mitsubishi: 'MIT' }[b] || 'OBD';
     if (document.body.dataset.brand === b) return;
     document.body.dataset.brand = b;
-    panels && panels.render(); batt && batt.render(); diag && diag.render(); tools && !tools.busy() && tools.render();
+    panels && panels.render(); batt && batt.render(); diag && diag.render(); next && next.render(); tools && !tools.busy() && tools.render();
   }
 
   /* ---------- grupy i kafelki ---------- */
@@ -229,8 +234,11 @@
 
   /* ---------- odczyt na żywo ---------- */
   function activeKeys() {
-    const pk = (panels && panels.keysFor(currentTab)) || (batt && batt.keysFor(currentTab)) || (diag && diag.keysFor(currentTab));
-    if (pk) return pk.filter(avail);
+    /* Testy w tle i krok z zakładki „Następny krok” dokładają swoje parametry, a nie zastępują tych z ekranu (inaczej napięcie na Diagnozie zamierało). */
+    const bg = [...((panels && panels.keysFor(currentTab)) || []), ...((next && next.keysFor(currentTab)) || [])];
+    const own = (batt && batt.keysFor(currentTab)) || (diag && diag.keysFor(currentTab));
+    if (bg.length && currentTab === 'live' && cycle % 3 === 0) bg.push(...(view === 'all' ? LIVE_GROUPS.map(g => g[0]) : [view]).flatMap(g => ORDER[g]));
+    if (bg.length || own) return [...new Set([...bg, ...(own || [])])].filter(avail);
     return (view === 'all' ? LIVE_GROUPS.map(g => g[0]) : [view]).flatMap(g => ORDER[g]).filter(avail); }
   function allKeys() { return GROUPS.flatMap(g => ORDER[g[0]]).filter(avail); }
   function defsFor(keys) {
@@ -288,26 +296,29 @@
           if (uk.length) { const m = await e.op(() => e.readDidsRaw(C2MOD, uk.map(k => CAT[k].uds))); for (const k of uk) { const def = SIMOS18_DIDS.find(d => d.did === CAT[k].uds), v = m[CAT[k].uds] && decodeSimosDid(def, m[CAT[k].uds]); if (v != null) res[k] = v; } } }
         if (c2.probe && c2.sel == null && cycle % 3 === 0) for (const d of c2.cands) { if (e !== elm) break; const b = await e.op(() => e.readDidRaw(C2MOD, d)); if (b && b.length === 1) c2.vals[d] = b[0] - 40; }
         if (run !== pollRun || e !== elm) break;
+        const live = 'rpm' in res;
         Object.assign(vals, res);
-        for (const d of DERIVED) { const v = d.calc(vals); if (v != null && isFinite(v)) { vals[d.key] = v; res[d.key] = v; } }
+        if (live) for (const d of DERIVED) { const v = d.calc(vals); if (v != null && isFinite(v)) { vals[d.key] = v; res[d.key] = v; } }
         take(res);
-        journal && journal.regTick(vals, CAT, k => cycle - (seen[k] ?? -99) <= 3);
+        if (Object.keys(res).length) journal && journal.regTick(vals, CAT, k => cycle - (seen[k] ?? -99) <= 3);
         await p2Tick(e);
+        if (next && run === pollRun && e === elm) await next.sample(e, live);
         if (rec) { const row = { t: (Date.now() - rec.t0) / 1000 }; for (const k of wanted) if (vals[k] != null && seen[k] === cycle) { row[k] = vals[k]; rec.keys.add(k); } rec.rows.push(row); $('#btnRec').textContent = `Zatrzymaj · ${rec.rows.length}`; }
         /* Ekran odświeżamy rzadziej niż dane, gdy telefon nie nadąża: dane i nagranie idą w pełnym tempie. */
         const tn = performance.now();
         if (tn - lastDraw >= R.draw && !document.hidden) {
           lastDraw = tn;
           if (!$('#tab-live').hidden) updateTiles();
-          updateAlerts();
+          updateAlerts(); diag && diag.tick(); next && next.ui();
         }
         batt && batt.tick();
-        diag && diag.tick();
-        panels && panels.tick();   // testy w panelach zbierają próbki z każdego cyklu
+        panels && panels.tick(live);   // testy w panelach zbierają próbki z każdego cyklu
       } catch (err) { logLine('! ' + err.message); }
       cycle++;
       const dt = performance.now() - t0;
-      await sleep(Math.max(R.period ? 0 : 5, R.period - dt));
+      /* Zapłon wyłączony od ponad 90 s: pytamy co 2 s, a nie kilka razy na sekundę (30.11 tak poszło 10 tys. pustych zapytań). */
+      const nap = p2.elm === e && p2.ignOff && p2.offAt && Date.now() - p2.offAt > 90000 && !(batt && batt.hold()) ? 2000 : 0;
+      await sleep(nap + Math.max(R.period ? 0 : 5, R.period - dt));
       /* Rzeczywiste tempo: pełne cykle na sekundę, razem z przerwą, wygładzone. */
       const tEnd = performance.now(), per = lastStart ? tEnd - lastStart : dt; lastStart = tEnd;
       rateEma = rateEma ? rateEma * 0.85 + per * 0.15 : per;
@@ -430,9 +441,9 @@
     logLine(`— kanał: odczyt ${nt.uuid}, zapis ${wr.uuid}`);
     const dec = new TextDecoder(), enc = new TextEncoder(); let cb = null; let closed = false;
     nt.addEventListener('characteristicvaluechanged', e => { cb && cb(dec.decode(e.target.value)); });
-    dev.addEventListener('gattserverdisconnected', () => { if (!closed) lost(); });
+    dev.addEventListener('gattserverdisconnected', () => { if (!closed) trLost(chan); });
     const noResp = wr.properties.writeWithoutResponse;
-    return {
+    const chan = {
       name: 'Bluetooth LE · ' + (dev.name || 'adapter'),
       onData(f) { cb = f; },
       async write(s) {
@@ -446,35 +457,130 @@
       },
       close() { closed = true; try { dev.gatt.disconnect(); } catch (e) {} }
     };
+    return chan;
   }
-  async function openSerial() {
-    if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
-    const SPP = '00001101-0000-1000-8000-00805f9b34fb'; // klasyczny Bluetooth (port szeregowy)
-    let port; const onMac = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
-    /* Mac: lista ma pokazywać tylko porty systemowe (/dev/cu.*) sparowanego adaptera. Własna ścieżka Chrome przez Bluetooth RFCOMM („bluetoothServiceClassId”) na macOS kończy się błędem „Failed to open serial port”. */
-    if (onMac) port = await navigator.serial.requestPort();
-    else {
-      try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
-      catch (e) { if (e && e.name === 'NotFoundError') throw e; port = await navigator.serial.requestPort(); }
-    }
-    logLine('— port: ' + JSON.stringify(port.getInfo ? port.getInfo() : {}));
-    try { await port.open({ baudRate: 38400 }); }
+  /* ---------- port szeregowy (klasyczny Bluetooth albo USB) ----------
+     Na Macu Web Serial nie podaje nazwy portu, a system pokazuje kilka portów, które się otwierają i milczą
+     (np. Bluetooth-Incoming-Port). Dlatego sprawdzamy naraz wszystkie dozwolone porty i zostawiamy ten, który odpowie na ATI. */
+  const SPP = '00001101-0000-1000-8000-00805f9b34fb'; // klasyczny Bluetooth (port szeregowy)
+  const onMac = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1);
+  const isBt = p => { try { return !!(p.getInfo && p.getInfo().bluetoothServiceClassId); } catch (e) { return false; } };
+  const portLog = p => (isBt(p) ? 'Bluetooth przeglądarki' : 'port systemowy') + (p.connected === undefined ? '' : p.connected ? ', łącze aktywne' : ', łącze nieaktywne');
+  const lim = (pr, ms, what) => { let t; return Promise.race([pr, new Promise((_, rej) => { t = setTimeout(() => rej(new Error((what || 'operacja') + ': brak reakcji po ' + ms / 1000 + ' s')), ms); })]).finally(() => clearTimeout(t)); };
+  const cancelled = () => Object.assign(new Error('Łączenie przerwane.'), { code: 'cancel' });
+  let lastPort = null, closing = Promise.resolve(), connTok = 0;
+  function closeTr(t) { if (t) closing = Promise.resolve().then(() => t.close()).catch(e => logLine('! zamknięcie: ' + errText(e))); return closing; }
+  async function openPort(port, ms) {
+    const pr = port.open({ baudRate: 38400, bufferSize: 8192 });
+    try { await lim(pr, ms, 'otwarcie portu'); }
     catch (e) {
-      /* Port z poprzedniej próby bywa jeszcze otwarty (InvalidStateError) albo macOS nie zwolnił kanału RFCOMM: zamykamy i próbujemy jeszcze raz. */
-      logLine('! otwarcie portu: ' + (e.name || '') + ' ' + (e.message || e) + '; ponawiam'); try { await port.close(); } catch (x) {}
-      await sleep(1500); await port.open({ baudRate: 38400 });
+      pr.then(() => port.close()).catch(() => {});              // spóźnione otwarcie nie może zostawić zajętego portu
+      if (e.name !== 'InvalidStateError') throw e;
+      try { await lim(port.close(), 3000, 'zamknięcie portu'); } catch (x) {}   // port otwarty z poprzedniej próby
+      await sleep(500); await lim(port.open({ baudRate: 38400, bufferSize: 8192 }), ms, 'otwarcie portu');
     }
-    try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) {}
-    const writer = port.writable.getWriter(), reader = port.readable.getReader(), dec = new TextDecoder(), enc = new TextEncoder();
-    let cb = null, alive = true;
-    (async () => { try { while (alive) { const { value, done } = await reader.read(); if (done) break; if (value && cb) cb(dec.decode(value)); } } catch (e) {} if (alive) lost(); })();
-    return {
-      name: 'Port COM',
+  }
+  /* Kanał na otwartym porcie. Błędy odczytu, po których port nadal działa (przepełnienie, ramka), nie zrywają połączenia. */
+  function serialTransport(port) {
+    const writer = port.writable.getWriter(), dec = new TextDecoder(), enc = new TextEncoder();
+    let cb = null, alive = true, reader = null;
+    const t = {
+      name: 'Port COM', port,
       onData(f) { cb = f; },
       async write(s) { await writer.write(enc.encode(s)); },
-      async close() { alive = false; const lim = p => Promise.race([p, sleep(1500)]); try { await lim(reader.cancel()); } catch (e) {} try { reader.releaseLock(); } catch (e) {} try { await lim(writer.close()); } catch (e) {} try { writer.releaseLock(); } catch (e) {} try { await lim(port.close()); } catch (e) {} if (onMac) await sleep(1500); }
+      async close() {
+        if (!alive) return; alive = false; port.removeEventListener && port.removeEventListener('disconnect', gone);
+        try { reader && await lim(reader.cancel(), 1500); } catch (e) {}
+        try { await lim(loop, 1500); } catch (e) {}
+        try { await lim(writer.abort(), 1500); } catch (e) {} try { writer.releaseLock(); } catch (e) {}
+        try { await lim(port.close(), 3000, 'zamknięcie portu'); } catch (e) { logLine('! zamknięcie: ' + errText(e)); }
+        if (onMac) await sleep(700);                             // macOS zwalnia kanał Bluetooth z opóźnieniem
+      }
     };
+    const gone = () => { if (alive) trLost(t); };
+    const loop = (async () => {
+      let bad = 0;
+      while (alive && port.readable && bad < 5) {
+        reader = port.readable.getReader(); let end = false;
+        try { for (;;) { const { value, done } = await reader.read(); if (done) { end = true; break; } if (value) { bad = 0; cb && cb(dec.decode(value)); } } }
+        catch (e) { bad++; if (alive) logLine('! odczyt portu: ' + errText(e)); }
+        finally { try { reader.releaseLock(); } catch (e) {} }
+        if (end) break;
+      }
+      if (alive) setTimeout(gone, 0);
+    })();
+    port.addEventListener && port.addEventListener('disconnect', gone);
+    return t;
   }
+  /* Otwiera port i czeka na znak życia. Zwraca kanał albo null (port milczy, już zamknięty). */
+  async function probePort(port, ms, stop) {
+    await openPort(port, isBt(port) ? 12000 : 5000);
+    if (stop()) { try { await lim(port.close(), 3000); } catch (e) {} return null; }
+    const t = serialTransport(port); let buf = '', last = 0; t.onData(s => { buf += s; last = Date.now(); });
+    const t0 = Date.now(), at = [150, 2000, 4000, 7000], alive = () => /ELM|>/.test(buf);
+    while (Date.now() - t0 < ms && !alive() && !stop()) {
+      if (at.length && Date.now() - t0 >= at[0]) { at.shift(); t.write('ATI\r').catch(() => {}); }
+      await sleep(40);
+    }
+    if (!alive() || stop()) { await t.close(); return null; }
+    while (Date.now() - last < 350 && Date.now() - t0 < ms + 3000) await sleep(40);   // odpowiedzi na powtórzone ATI nie mogą trafić do następnych poleceń
+    t.ms = last - t0; return t;
+  }
+  async function probePorts(ports, ms, tok) {
+    let won = null;
+    await Promise.all(ports.map(async (p, i) => {
+      const name = `port ${i + 1} z ${ports.length} (${portLog(p)})`;
+      try {
+        const t = await probePort(p, ms, () => tok !== connTok || (won && won.port !== p));
+        if (!t) { if (tok === connTok && !won) logLine(`— ${name}: otwarty, ale milczy`); return; }
+        if (won || tok !== connTok) { await t.close(); return; }
+        won = t; logLine(`— ${name}: adapter odpowiedział`);
+      } catch (e) { logLine(`! ${name}: ${errText(e)}`); }
+    }));
+    if (tok !== connTok) { if (won) await won.close(); throw cancelled(); }
+    return won;
+  }
+  /* Wybór portu musi ruszyć od razu po kliknięciu: przeglądarka pokazuje okno tylko przez kilka sekund od kliknięcia. */
+  async function pickSerial(choose) {
+    if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
+    if (onMac) {
+      if (!choose && (lastPort || (await navigator.serial.getPorts()).some(p => !isBt(p)))) return null;
+      return navigator.serial.requestPort();
+    }
+    if (!choose && lastPort) return lastPort;
+    try { return await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
+    catch (e) { if (e && (e.name === 'NotFoundError' || e.name === 'SecurityError')) throw e; return navigator.serial.requestPort(); }
+  }
+  async function openSerial(picked, tok = connTok) {
+    if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
+    await closing;
+    let t = null;
+    if (!onMac) {
+      const port = picked || lastPort || await pickSerial();
+      logLine('— port: ' + portLog(port)); chip('Czekam na odpowiedź adaptera…', 'busy');
+      try { t = await probePort(port, 9000, () => tok !== connTok); }
+      catch (e) { if (port === lastPort && !picked) throw e; logLine('! ' + errText(e) + '; ponawiam'); await sleep(1500); t = await probePort(port, 9000, () => tok !== connTok); }
+    } else {
+      const all = await navigator.serial.getPorts(); if (picked && !all.includes(picked)) all.unshift(picked); if (lastPort && !all.includes(lastPort)) all.unshift(lastPort);
+      const sys = all.filter(p => !isBt(p)), bt = all.filter(isBt);
+      logLine(`— Mac: porty systemowe: ${sys.length}, porty Bluetooth przeglądarki: ${bt.map(portLog).join('; ') || 'brak'}`);
+      if (sys.length) { chip(sys.length > 1 ? `Sprawdzam ${sys.length} porty…` : 'Czekam na odpowiedź adaptera…', 'busy'); t = await probePorts(sys, 9000, tok); }
+      /* 19.12 jedyne udane połączenie z Maca przyszło zaraz po takiej próbie: otwarcie przez przeglądarkę mogło obudzić łącze Bluetooth. */
+      if (!t && bt.length) {
+        chip('Budzę łącze Bluetooth…', 'busy'); t = await probePorts(bt.slice(0, 1), 6000, tok);
+        if (!t && sys.length) { chip('Druga próba portu…', 'busy'); t = await probePorts(sys, 9000, tok); }
+      }
+      if (!t && !sys.length) throw Object.assign(new Error('Wybrany został wpis Bluetooth przeglądarki, który na Macu się nie otwiera. Wskaż port z „cu.” na początku.'), { code: 'silent', wrong: true });
+    }
+    if (tok !== connTok) { if (t) await t.close(); throw cancelled(); }
+    if (!t) throw Object.assign(new Error('Port się otwiera, ale adapter nic nie odpowiada.'), { code: 'silent' });
+    lastPort = t.port; logLine(`— adapter odpowiedział po ${fmtNum(t.ms / 1000, 1)} s`);
+    return t;
+  }
+  /* Utrata łącza zgłoszona przez kanał: w trakcie uzgadniania przerywa je od razu, później kończy sesję. */
+  let initElm = null;
+  function trLost(t, msg) { if (t !== tr) return; if (initElm) initElm.kill('Adapter rozłączył się w trakcie łączenia.'); else lost(msg); }
+  window.addEventListener('pagehide', () => { const t = tr; if (t && t.port) { try { t.close(); } catch (e) {} } });
   const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function friendly(e) {
     if (e.bridge) return e.message || String(e);
@@ -486,7 +592,10 @@
     if (e.name === 'SecurityError' || e.name === 'NotAllowedError') return framed
       ? 'W tym podglądzie przeglądarka blokuje Bluetooth i porty. Otwórz aplikację z własnego adresu HTTPS (instrukcja w zakładce Stan).'
       : 'Przeglądarka nie zezwoliła na połączenie. Strona musi być otwarta przez HTTPS.';
-    if (e.name === 'NetworkError' && /Mac/.test(navigator.platform)) return 'Nie udało się otworzyć portu. Na Macu wybierz z listy port sparowanego adaptera (nazwa z „cu”, np. cu.OBDII), nie wpis „Bluetooth”. Adapter musi być w gnieździe OBD przy włączonym zapłonie i sparowany w Ustawieniach systemu → Bluetooth. Jeśli nadal nie działa, usuń adapter z listy urządzeń Bluetooth, sparuj go od nowa (PIN 1234 albo 0000) i spróbuj ponownie.';
+    if (e.code === 'cancel') return null;
+    if (e.code === 'silent') return onMac
+      ? (e.wrong ? e.message + ' Naciśnij „Wskaż inny port”.' : 'Port się otwiera, ale adapter milczy. Najczęściej to zły port albo zawieszone łącze Bluetooth. Kroki naprawy są w zakładce „Następny krok”.')
+      : 'Adapter nie odpowiada. Sprawdź, czy jest w gnieździe OBD, zapłon jest włączony i żadna inna aplikacja nie jest z nim połączona (przyjmuje jedno połączenie).';
     const base = e.message || String(e);
     return base + ' Zamknij całkowicie inne aplikacje OBD (adapter przyjmuje jedno połączenie), odczekaj kilka sekund i spróbuj ponownie. Szczegóły są w zakładce Komunikacja.';
   }
@@ -499,18 +608,28 @@
     }
     panels && panels.stopAll(); batt && batt.stopAll(); tools && tools.stopAll();
     stopPolling(); elm = null; mode = null;
-    const t = tr; tr = null; if (t) { try { t.close(); } catch (e) {} }
+    const t = tr; tr = null; closeTr(t);
     setButtons();
     logLine('— połączenie przerwane' + (msg ? ': ' + msg : '')); sessEnd();
-    chip('Połączenie przerwane', ''); banner(msg || 'Połączenie z adapterem zostało przerwane. Sprawdź adapter i połącz ponownie.', 'warn');
+    chip('Połączenie przerwane', ''); banner(msg || 'Połączenie z adapterem zostało przerwane. Sprawdź adapter i połącz ponownie.', 'warn', t && t.port ? { label: 'Połącz ponownie', fn: () => connect('serial') } : undefined);
+    if (t && t.port && !document.hidden) autoReconnect(1);
+    next && next.ui();
+  }
+  /* Zerwane łącze (jazda, uśpienie): do 3 cichych prób na tym samym porcie, bez okna wyboru. */
+  let reTimer = null;
+  function autoReconnect(n) {
+    clearTimeout(reTimer); if (n > 3 || !lastPort) return;
+    reTimer = setTimeout(async () => { if (elm || connecting || mode) return; logLine(`— ponowne łączenie, próba ${n} z 3`); await connect('serial', false, true); if (!elm && !connecting) autoReconnect(n + 1); }, n === 1 ? 2500 : 10000);
   }
   /* ---------- most ---------- */
   async function startBridgeHost(kind) {
     if (connecting) return;
     connecting = true; setButtons();
+    let picked = null;
+    if (kind !== 'ble') { try { picked = await pickSerial(); } catch (e) { connecting = false; setButtons(); const m = friendly(e); if (m) banner(m, 'error'); return; } }
     await disconnect();
     try {
-      const t = kind === 'ble' ? await openBle() : await openSerial();
+      const t = kind === 'ble' ? await openBle() : await openSerial(picked);
       tr = t; mode = 'bridge';
       logLine('— most: adapter ' + t.name);
       const code = await bridge.host(t);
@@ -532,21 +651,28 @@
     if (tools) await tools.stopAll();
     stopPolling();
     const t = tr; tr = null; elm = null; mode = null;
-    if (t) { try { await t.close(); } catch (e) {} logLine('— rozłączono'); }
+    if (t) { await closeTr(t); logLine('— rozłączono'); }
     sessEnd();
     chip('Rozłączony', ''); setButtons();
   }
   function setButtons() {
     const on = !!elm;
-    $('#btnDisc').hidden = !on && mode !== 'bridge'; $('#btnDisc').textContent = mode === 'bridge' ? 'Wyłącz most' : 'Rozłącz';
+    $('#btnDisc').hidden = !on && mode !== 'bridge' && !connecting; $('#btnDisc').textContent = mode === 'bridge' ? 'Wyłącz most' : connecting ? 'Anuluj' : 'Rozłącz';
     $('#btnBridge').disabled = connecting; $('#btnPoll').disabled = !on; $('#btnRec').disabled = !on;
     $('#btnScan').disabled = !on || scanning; $('#btnState').disabled = !on;
     $('#btnBle').disabled = $('#btnSerial').disabled = connecting;
-    tools && tools.sync();
+    tools && tools.sync(); next && next.ui();
   }
-  async function connect(kind, all) {
+  /* all: przy BLE pokaż wszystkie urządzenia, przy porcie szeregowym pokaż okno wyboru portu. quiet: samoczynna próba po zerwaniu. */
+  async function connect(kind, all, quiet) {
     if (connecting) return;
-    connecting = true; setButtons();
+    clearTimeout(reTimer); connecting = true; const tok = ++connTok; connFail = null; setButtons();
+    let picked = null;
+    if (kind === 'serial' && !quiet) {
+      try { picked = await pickSerial(all); }
+      catch (e) { connecting = false; setButtons(); const m = friendly(e); if (m) banner(m, 'error'); return; }
+    }
+    if (tok !== connTok) { connecting = false; setButtons(); return; }
     if (rec) $('#btnRec').click();
     await disconnect();
     vals = {}; seen = {}; hist = {}; mm = {}; report = blankReport(); cycle = 0;
@@ -554,9 +680,11 @@
     $('#scanProgress').textContent = '';
     renderObd(); renderModules(); renderState(); updateAlerts(); buildTiles();
     try {
-      const t = kind === 'ble' ? await openBle(all) : kind === 'remote' ? await bridge.openRemote(all).catch(e => { e.bridge = true; throw e; }) : await openSerial();
+      const t = kind === 'ble' ? await openBle(all) : kind === 'remote' ? await bridge.openRemote(all).catch(e => { e.bridge = true; throw e; }) : await openSerial(picked, tok);
       tr = t; chip('Inicjalizacja adaptera…', 'busy');
-      const e = new ELM(t, elmLog);
+      const e = new ELM(t, elmLog); initElm = e;
+      if (tok !== connTok) throw cancelled();
+      e.onSilent = () => { if (elm === e) lost('Adapter przestał odpowiadać (łącze Bluetooth zawisło). Próbuję połączyć ponownie.'); };
       e.onWarn = msg => { banner(msg, 'warn'); logLine('! ' + msg); };
       logLine('— połączenie: ' + t.name);
       const id = await e.init();
@@ -575,7 +703,8 @@
           throw Object.assign(new Error(`${why}${v ? ` Napięcie w gnieździe: ${String(v).replace('.', ',')} V.` : ''} Szczegóły w zakładce Logi.`), { bridge: true });
         }
       }
-      elm = e; sup = s; mode = kind;
+      if (tok !== connTok) throw cancelled();
+      initElm = null; elm = e; sup = s; mode = kind;
       sess.ok = true; journal && journal.regStart();
       report.adapter = `${id} · ${t.name}`;
       chip(`${t.name} · ${id}`, 'on');
@@ -585,19 +714,27 @@
       const deferScan = !!(batt && batt.onConnect()); scanAfterMorning = deferScan;
       refreshState().then(() => { tools && !tools.busy() && tools.render(); renderModules(); if (!deferScan) runScan(false); });
     } catch (err) {
-      connecting = false;
+      const stop = tok !== connTok; if (stop) err = cancelled();
       const msg = friendly(err);
       logLine('! ' + (err.message || err));
-      const t = tr; tr = null; elm = null; mode = null; if (t) { try { await t.close(); } catch (e) {} }
-      if (msg !== 'filtered' && msg !== null) sessEnd(); else sess.on = false;
+      initElm = null; const t = tr; tr = null; elm = null; mode = null; await closeTr(t);
+      connecting = false; connFail = msg && msg !== 'filtered' ? { kind, code: err.code || '', wrong: !!err.wrong, at: Date.now() } : null;
+      if (quiet) sess.on = false; else if (msg !== 'filtered' && msg !== null) sessEnd(); else sess.on = false;
       chip('Rozłączony', ''); setButtons(); buildTiles();
       if (msg === 'filtered') banner('Nie widzisz swojego adaptera na liście? Niektóre adaptery nie podają nazwy. Pokaż wszystkie urządzenia i wybierz to, które znika z listy po wyjęciu adaptera z gniazda.', 'info', { label: 'Pokaż wszystkie urządzenia', fn: () => connect('ble', true) });
-      else if (msg) { banner(msg, 'error'); $('#errBadge').hidden = true; }
+      else if (msg) {
+        banner(msg, 'error', kind === 'serial' ? (onMac ? { label: 'Wskaż inny port', fn: () => connect('serial', true) } : { label: 'Spróbuj ponownie', fn: () => connect('serial', true) }) : undefined);
+        $('#errBadge').hidden = true;
+      }
     }
   }
   $('#btnBle').onclick = () => connect('ble');
   $('#btnSerial').onclick = () => connect('serial');
-  $('#btnDisc').onclick = async () => { await disconnect(); banner('Rozłączono z adapterem.', 'info'); };
+  $('#btnDisc').onclick = async () => {
+    clearTimeout(reTimer);
+    if (connecting) { connTok++; initElm && initElm.kill('Łączenie przerwane.'); chip('Przerywam…', 'busy'); return; }
+    await disconnect(); banner('Rozłączono z adapterem.', 'info');
+  };
 
   /* ---------- stan pojazdu ---------- */
   async function refreshState() {
@@ -642,7 +779,7 @@
     const i = dtcInfo(code, bmw); if (!i || (!i.causes.length && !i.warn && !i.note)) return '';
     return `<details class="cz"><summary>Możliwe przyczyny</summary>${i.uncertain ? '<p class="muted small">Źródła nie są zgodne co do tego kodu. Traktuj opis orientacyjnie.</p>' : ''}${i.warn ? `<p class="warnp">${esc(i.warn)}</p>` : ''}${i.causes.length ? `<ul>${i.causes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}${i.note ? `<p class="muted small">${esc(i.note)}</p>` : ''}<p class="muted small">To podpowiedź z poradników, nie diagnoza. Źródła: ${i.src.map(x => `<a href="${esc(x[1])}" target="_blank" rel="noopener">${esc(x[0])}</a>`).join(', ')}</p></details>`;
   }
-  const VAG_REC = { 1: 'priorytet, częstość', 2: 'licznik zapomnienia, przebieg, czas', 0x70: 'warunki pracy modułu, bez opisu skali', 0x71: 'ramka dynamiczna' };
+  const VAG_REC = { 1: 'priorytet, częstość', 2: 'licznik starzenia, przebieg i data pierwszego zapisu', 0x70: 'warunki pracy modułu, bez opisu skali', 0x71: 'ramka dynamiczna' };
   function dtcRow(code, desc, flags, m, d) {
     const det = d && d.details;
     const detHtml = det ? `<div class="dtcdet">${det.err ? `<span class="muted">${esc(det.err)}</span>`
@@ -673,7 +810,7 @@
         <table class="freeze"><tbody>${Object.entries(f.values).map(([k, v]) => `<tr><td>${esc(CAT[k] ? CAT[k].name : k)}</td><td>${CAT[k] ? fmtVal(CAT[k], v) : v} ${CAT[k] ? esc(CAT[k].unit) : ''}</td></tr>`).join('')}</tbody></table></div>`;
     }
     const total = (o.stored || []).length + (o.pending || []).length;
-    host.innerHTML = `<div class="cols">${sec('Zapisane', o.stored, 'Potwierdzone usterki emisyjne.')}${sec('Oczekujące', o.pending, 'Wykryte raz, jeszcze niepotwierdzone.')}${sec('Stałe', o.permanent, 'Znikają dopiero po naprawie i jeździe testowej.')}${fr}</div>
+    host.innerHTML = `<div class="cols">${sec('Zapisane', o.stored, 'Potwierdzone usterki emisyjne.')}${sec('Oczekujące', o.pending, 'Wykryte w bieżącym lub ostatnim cyklu jazdy; mogą być też już potwierdzone.')}${sec('Stałe', o.permanent, 'Znikają dopiero po naprawie i jeździe testowej.')}${fr}</div>
       ${total ? clearFoot('obd', 'Kasuj kody silnika (OBD)') : ''}`;
   }
   function renderModules() {
@@ -681,7 +818,7 @@
     $('#modTitle').firstChild.textContent = `Moduły ${BRAND_NAMES[brand()]} `;
     const host = $('#modules');
     if (!report.modules.length) { host.innerHTML = `<p class="muted">${scanning ? 'Skanowanie…' : 'Jeszcze nie skanowano.'}</p>`; updateBadge(); return; }
-    const stampHtml = report.stamp ? `<p class="small muted" style="margin:0 0 10px">Przebieg auta: <b>${report.stamp.km.toLocaleString('pl-PL')} km</b> · zegar auta: ${esc(report.stamp.time)} (odczyt 0x02BD z modułu 0x${esc(report.stamp.src)}). Przy błędach liczę, ile km temu wystąpiły.</p>` : '';
+    const stampHtml = report.stamp ? `<p class="small muted" style="margin:0 0 10px">Przebieg auta: <b>${report.stamp.km.toLocaleString('pl-PL')} km</b> · zegar auta: ${esc(report.stamp.time)} (odczyt 0x02BD z modułu 0x${esc(report.stamp.src)}). Przy błędach podaję, ile km temu zapisano je po raz pierwszy. Daty ostatniego wystąpienia auto nie podaje.</p>` : '';
     host.innerHTML = stampHtml + '<div class="cols">' + report.modules.map(m => {
       const n = m.dtcs.length;
       const ident = Object.entries(m.ident).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join('<br>');
@@ -699,11 +836,15 @@
     panels && panels.refresh();
   }
 
+  let scanSkip = { vin: null, set: new Set() };
   async function runScan(full) {
     const e = elm; if (!e || scanning) return;
     scanning = true; setButtons();
     const prog = t => { $('#scanProgress').textContent = t; };
-    report.modules = []; report.absent = []; report.obd = null; report.freeze = null; renderModules(); renderObd();
+    report.modules = []; report.absent = []; report.obd = null; report.freeze = null; report.at = null; renderModules(); renderObd();
+    /* Szybki skan: numery części i kodowanie bierzemy z poprzedniego skanu tego VIN, a modułów, które w tej sesji nie odpowiedziały, nie szukamy ponownie. Pełny skan czyta wszystko od nowa. */
+    const ck = report.vin ? 'ident.' + report.vin : null; let known = {}; if (ck && !full) try { known = JSON.parse(store.get(ck, '{}')) || {}; } catch (x) {}
+    const skip = !full && scanSkip.vin && scanSkip.vin === report.vin ? scanSkip.set : new Set();
     try {
       prog('Odczyt kodów OBD silnika…');
       report.obd = await e.op(() => e.readObdDtcs());
@@ -715,8 +856,9 @@
       for (const m of modules()) {
         if (e !== elm) { prog(''); return; }
         prog(`Moduł ${m.addr} · ${m.name}…`);
-        const r = await e.op(() => e.scanModule(m, true));
-        if (r) { report.modules.push(r); renderModules(); } else report.absent.push(m);
+        if (skip.has(modKey(m))) { report.absent.push(m); continue; }
+        const r = await e.op(() => e.scanModule(m, true, known[modKey(m)]));
+        if (r) { report.modules.push(r); known[modKey(m)] = r.ident; renderModules(); } else report.absent.push(m);
       }
       if (full && e === elm) {
         const found = await e.op(() => e.findUnknown(tx => prog(`Szukam modułów: 0x${tx.toString(16).toUpperCase()}…`), brand() === 'bmw' ? 'bmw' : brand() === 'mitsubishi' ? 'mit' : 'vag'));
@@ -724,6 +866,9 @@
         /* Mitsubishi: znalezione moduły zapamiętujemy dla tego VIN, żeby zwykły skan (np. po wejściu w Błędy) też je czytał. */
         if (brand() === 'mitsubishi' && report.vin) try { store.set('mitMods.' + report.vin, JSON.stringify(found.map(m => ({ addr: m.addr, name: m.name, tx: m.tx, rx: m.rx, mit: true })))); } catch (x) {}
       }
+      if (e !== elm) { prog(''); return; }
+      if (ck && report.modules.length) { store.set(ck, JSON.stringify(known)); scanSkip = { vin: report.vin, set: new Set(report.absent.map(modKey)) }; }
+      report.readiness = await e.op(() => e.readReadiness()).catch(() => null) || report.readiness; renderState();
       report.at = new Date();
       const n = report.modules.reduce((a, m) => a + m.dtcs.length, 0);
       prog(`Gotowe ${report.at.toLocaleTimeString('pl-PL')}: ${report.modules.length} ${plural(report.modules.length, 'moduł', 'moduły', 'modułów')}, ${n} ${plural(n, 'błąd', 'błędy', 'błędów')}.`);
@@ -848,16 +993,16 @@
      (jedna krótka odpowiedź 19 02) i trzymamy ostatnie 5 minut wszystkich odczytów. Każda zmiana statusu trafia do logu,
      a gdy test sterownika nie przejdzie, log dostaje okno danych sprzed błędu i 90 s po nim (wastegate rzeczywisty i zadany). */
   const P2_RAW = '0039FE', P2_EVERY = 30000, P2_FASTEVERY = 4000, P2_AFTER = 90000, P2_WIN = 180000;
-  const P2_FAST = ['rpm', 'ecuV', 'adapterV', 'coolant', 'wgU', 'wgUsp', 'baroU', 'mapU', 'chgU'];
+  const P2_FAST = ['rpm', 'ecuV', 'adapterV', 'coolant', 'wgU', 'wgUsp', 'wgV', 'wgVl', 'baroU', 'mapU', 'chgU'];
   const p2 = { elm: null };
   /* Okno po włączeniu zapłonu: silnik stoi, a od połączenia albo od ponownego włączenia zapłonu minęły najwyżej 3 minuty. */
   const p2KeyOn = () => brand() === 'vag' && p2.elm === elm && !!p2.wakeAt && Date.now() - p2.wakeAt < P2_WIN && (vals.rpm ?? 0) < 100 && !p2.ignOff;
   /* Status P2563 czytamy co 4 s przez najwyżej 3 min po zapłonie, także po uruchomieniu silnika, aż test się wykona: tak widać, kiedy w danym cyklu sterownik wykonał test. */
   const p2Early = () => p2.elm === elm && !!p2.wakeAt && Date.now() - p2.wakeAt < P2_WIN && !p2.ignOff;
-  const p2Bits = st => [st & 0x01 ? 'test nie przechodzi teraz' : 'test przechodzi', st & 0x02 ? 'nie przeszedł w tym cyklu' : '', st & 0x40 ? 'test w tym cyklu jeszcze nie wykonany' : 'test w tym cyklu wykonany', st & 0x08 ? 'potwierdzony' : '', st & 0x80 ? 'kontrolka' : ''].filter(Boolean).join(', ');
+  const p2Bits = st => !(st & 0xAF) ? 'bez usterki' : [st & 0x01 ? 'test nie przechodzi teraz' : 'test przechodzi', st & 0x02 ? 'nie przeszedł w tym cyklu' : '', st & 0x40 ? 'test w tym cyklu jeszcze nie wykonany' : 'test w tym cyklu wykonany', st & 0x08 ? 'potwierdzony' : st & 0x0F ? '' : 'kiedyś nie przeszedł, teraz bez usterki', st & 0x80 ? 'kontrolka' : ''].filter(Boolean).join(', ');
   async function p2Tick(e) {
     const now = Date.now();
-    if (p2.elm !== e) Object.assign(p2, { elm: e, t0: now, at: 0, st: undefined, hist: [], buf: [], last: 0, ect0: null, run0: null, ev: [], id: null, wakeAt: now, ignOff: false, miss: 0, offAt: null, cyc: [{ wake: now, off: null, conn: true }] });
+    if (p2.elm !== e) Object.assign(p2, { elm: e, t0: now, at: 0, st: undefined, hist: [], buf: [], last: 0, ect0: null, run0: null, ev: [], id: null, wakeAt: now, oth: {}, othAt: 0, fullAt: 0, ignOff: false, miss: 0, offAt: null, cyc: [{ wake: now, off: null, conn: true }] });
     if (brand() !== 'vag') return;
     /* Zapłon: 3 kolejne cykle bez obrotów to wyłączony zapłon, pierwsza odpowiedź potem to ponowne włączenie. */
     const fresh = k => cycle - (seen[k] ?? -99) <= 1;
@@ -871,11 +1016,11 @@
     if (afterRun) {
       if (now - p2.at < P2_FASTEVERY) return;
       p2.at = now;
-      const d = await e.op(() => e.readModuleDtcs(C2MOD)).catch(() => null);
+      const d = await p2Read(e, now);
       if (!d || d.err || e !== elm) return;
       const x = d.dtcs.find(z => z.raw === P2_RAW), st = x ? x.status : 0, prev = p2.st;
-    p2Watch(d.dtcs, now);
-      if (st === prev) return;
+      p2Watch(d, now);
+      if (st === prev || (!x && d.unsure.includes(P2_RAW))) return;
       p2.st = st;
       p2.hist.push({ t: now, st, ect: vals.coolant, run: null, rpm: 0, v: 0, u: null, note2: 'po wyłączeniu zapłonu' });
       const fail = prev !== undefined && (((st & 0x01) && !(prev & 0x01)) || ((st & 0x02) && !(prev & 0x02)));
@@ -894,10 +1039,11 @@
     const cyNow = p2.cyc[p2.cyc.length - 1];
     if (now - p2.at < ((p2Early() && !(cyNow && cyNow.done != null)) || p2.miss >= 1 ? P2_FASTEVERY : P2_EVERY)) return;
     p2.at = now;
-    const d = await e.op(() => e.readModuleDtcs(C2MOD)).catch(() => null);
+    const d = await p2Read(e, now);
     if (!d || d.err || e !== elm) return;
     const x = d.dtcs.find(z => z.raw === P2_RAW), st = x ? x.status : 0, prev = p2.st;
-    p2Watch(d.dtcs, now);
+    p2Watch(d, now);
+    if (!x && d.unsure.includes(P2_RAW)) return;
     /* Cykl zapłonu: kiedy sterownik wykonał test (bit 0x40 „jeszcze nie wykonany w tym cyklu” zgasł) i z jakim wynikiem. */
     const cy = p2.cyc[p2.cyc.length - 1];
     if (cy && cy.done == null && x) {
@@ -907,7 +1053,7 @@
     }
     if (st === prev) return;
     p2.st = st;
-    p2.hist.push({ t: now, st, ect: vals.coolant, iat: vals.iat, amb: vals.ambient, run: vals.runTime, rpm: vals.rpm, v: vals.speed, u: cycle - (seen.ecuV ?? -99) <= 3 ? vals.ecuV : null });
+    p2.hist.push({ t: now, st, ect: vals.coolant, iat: vals.iat, amb: vals.ambient, run: vals.runTime, rpm: fresh('rpm') ? vals.rpm : null, v: fresh('speed') ? vals.speed : null, u: cycle - (seen.ecuV ?? -99) <= 3 ? vals.ecuV : null });
     /* Zdarzenie: test właśnie nie przeszedł (bit 0x01 albo 0x02 pojawił się względem poprzedniego odczytu). */
     const fail = prev !== undefined ? ((st & 0x01) && !(prev & 0x01)) || ((st & 0x02) && !(prev & 0x02)) : !!(st & 0x02);
     if (fail) { p2.ev.push({ at: now, st, first: prev === undefined }); logLine(`— P2563: test nie przeszedł (status 0x${st.toString(16).toUpperCase()})`); }
@@ -915,11 +1061,27 @@
   }
   /* Inne błędy doładowania obserwowane razem z P2563: P0236 (czujnik ciśnienia doładowania, 0066FB, od 29.11). */
   const P2_OTHER = { '0066FB': 'P0236 (czujnik ciśnienia doładowania)' };
-  function p2Watch(dtcs, now) {
+  /* Najpierw szybki odczyt jednego kodu (19 06), cała lista (19 02) tylko gdy to nie wystarczy. P0236 czytamy co ok. 30 s.
+     unsure = kody, których brak w odpowiedzi nic nie znaczy (nie pytaliśmy albo sterownik oddał tylko potwierdzone). */
+  async function p2Read(e, now) {
+    const O = '0066FB', one = raw => e.op(() => e.readDtcStatus(C2MOD, raw)).catch(() => null), row = (raw, st) => st & 0x2F ? [{ raw, status: st }] : [];
+    const a = await one(P2_RAW);
+    if (a != null) {
+      if (now - (p2.othAt || 0) < 28000) return { dtcs: row(P2_RAW, a), unsure: [O] };
+      p2.othAt = now; const o = await one(O);
+      if (o != null) return { dtcs: [...row(P2_RAW, a), ...row(O, o)], unsure: [] };
+      if (p2.fullAt && now - p2.fullAt < 300000) return { dtcs: row(P2_RAW, a), unsure: [O] };
+    }
+    p2.fullAt = now;
+    const d = await e.op(() => e.readModuleDtcs(C2MOD)).catch(() => null); if (!d || d.err) return a != null ? { dtcs: row(P2_RAW, a), unsure: [O] } : null;
+    return { dtcs: d.dtcs, unsure: d.mask === 0x08 ? [P2_RAW, O] : [] };
+  }
+  function p2Watch(d, now) {
+    const dtcs = d.dtcs;
     p2.oth = p2.oth || {};
     for (const raw in P2_OTHER) {
       const z = dtcs.find(y => y.raw === raw), st = z ? z.status : 0;
-      if (p2.oth[raw] === st) continue;
+      if (p2.oth[raw] === st || (!z && d.unsure.includes(raw))) continue;
       const first = p2.oth[raw] === undefined; p2.oth[raw] = st;
       if (first && !st) continue;
       const ecu = cycle - (seen.ecuV ?? -99) <= 3 ? vals.ecuV : null;
@@ -1031,15 +1193,27 @@
     ensurePolling: () => { if (!polling) startPolling(); }
   });
   diag = createDiag({
-    elm: () => elm, vals: () => vals, esc, fmtNum, report: () => report, scanning: () => scanning, brand: () => brand(),
+    elm: () => elm, esc, fmtNum, report: () => report,
+    /* Tylko świeże odczyty: po wyłączeniu zapłonu ekran pokazuje „—”, a nie ostatnią wartość z jazdy. */
+    vals: () => { const S = { baro: 40, baroU: 40, coolant: 8 }; return Object.fromEntries(Object.entries(vals).filter(([k]) => cycle - (seen[k] ?? -99) <= (S[k] || 4))); },
+    scanning: () => scanning, brand: () => brand(),
     rescan: () => { if (elm && !scanning) runScan(false); },
     showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); },
-    setAdv,
+    setAdv, fallback: () => !!(next && next.fallback()),
     p2Sum: () => ({ ready: !!(p2 && p2.elm === elm && p2.st !== undefined), st: p2 && p2.st, oth: (p2 && p2.oth) || {}, ev: (p2 && p2.ev || []).length, bits: p2Bits,
       cyc: (() => { const cs = (p2 && p2.cyc || []).filter(c => c.done != null); return cs.length ? p2CycText(cs[cs.length - 1]) : ''; })() })
   });
+  next = createNext({
+    elm: () => elm, vals: () => vals, fresh: (k, n = 1) => cycle - (seen[k] ?? -99) <= n, esc, fmtNum, store, brand: () => brand(), vin: () => report.vin, saveLog, logLine,
+    avail: k => avail(k), probed: () => udsPr.elm === elm && udsPr.ok.size > 0, allow: did => udsPr.ok.add(did), mod: C2MOD,
+    mark: t => p2Mark(t), p2: () => p2 && p2.elm === elm && p2.st !== undefined ? { st: p2.st, bits: p2Bits(p2.st), at: p2.at } : null,
+    conn: () => ({ on: !!elm, connecting, fail: connFail, mac: onMac, serial: !!navigator.serial, bridge: mode === 'bridge' }),
+    connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'next', synced: () => !!store.get('ghToken', ''),
+    showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); }
+  });
   batt.render();
   diag.render();
+  next.render();
   tools.render();
   applyBrand();
   bridge = createBridge({
@@ -1060,15 +1234,16 @@
   if (navigator.serial) { $('#btnSerial').classList.add('primary'); $('#btnBle').classList.remove('primary'); }
   if (MAC) {
     if (!navigator.serial) banner('Na Macu otwórz aplikację w Chrome lub Edge: Safari i Firefox nie mają Portu COM. Albo użyj mostu („Inne urządzenie”) z telefonu z Androidem.', 'info', { label: 'Inne urządzenie', fn: () => bridge.dialog() });
-    else if (store.get('macHint', '') !== '1') { store.set('macHint', '1'); banner('MacBook: sparuj adapter w Ustawieniach systemu → Bluetooth (PIN 1234 albo 0000), potem naciśnij „Port COM” i wybierz port adaptera (OBDII, Vgate). Most nie jest potrzebny.', 'info'); }
-    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Diagnoza, 2 Błędy, S skan. */
+    else if (store.get('macHint', '') !== '1') { store.set('macHint', '1'); banner('MacBook: sparuj adapter w Ustawieniach systemu → Bluetooth (PIN 1234 albo 0000), potem naciśnij „Port COM” i wybierz port adaptera: wpis zaczynający się od „cu.”, u Ciebie „cu.V-LINK”. Most nie jest potrzebny.', 'info'); }
+    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Następny krok, 2 Diagnoza, 3 Błędy, S skan. */
     document.addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
-      if (e.key === '1') $('.tabs button[data-tab="diag"]').click();
-      else if (e.key === '2') $('.tabs button[data-tab="errors"]').click();
+      if (e.key === '1') $('.tabs button[data-tab="next"]').click();
+      else if (e.key === '2') $('.tabs button[data-tab="diag"]').click();
+      else if (e.key === '3') $('.tabs button[data-tab="errors"]').click();
       else if ((e.key === 's' || e.key === 'S') && elm && !scanning && (currentTab === 'diag' || currentTab === 'errors')) runScan(false);
     });
-    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Diagnoza · <kbd>2</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
+    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Następny krok · <kbd>2</kbd> Diagnoza · <kbd>3</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
   }
   const mostCode = new URLSearchParams(location.search).get('most');
   if (mostCode) {

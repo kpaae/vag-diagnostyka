@@ -349,3 +349,21 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
 .kbdhint { font: 500 12px var(--f-body); color: var(--muted); }
 .kbdhint kbd { font: 500 11px var(--f-mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--surface); }
 @media (max-width: 520px) { .tabmore { display: none; } }
+
+/* ---------- Następny krok ---------- */
+.nx-now { padding: 22px; gap: 12px; }
+.nx-now h2 { margin: 0; font-size: clamp(22px, 3.2vw, 30px); line-height: 1.15; text-wrap: balance; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.nx-now p { margin: 0; max-width: 62ch; font-size: 16px; line-height: 1.5; }
+.nx-now p.small { font-size: 13.5px; }
+.nx-now .actions { margin-top: 4px; }
+.nx-ol { margin: 0; padding-left: 1.3em; max-width: 66ch; font-size: 16px; line-height: 1.5; }
+.nx-ol li + li { margin-top: 6px; }
+.nx-prog { font-family: var(--f-mono); color: var(--accent); }
+.nx-tw { overflow-x: auto; }
+.nx-tw th { text-align: left; font: 500 12.5px var(--f-body); color: var(--muted); padding-right: 14px; }
+.nx-why summary { cursor: pointer; font-weight: 600; }
+.nx-why ul { margin: 10px 0 0; padding-left: 1.2em; max-width: 70ch; line-height: 1.5; }
+@media (max-width: 520px) { #nxLive { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+#nxLive .mini b { font-size: 20px; white-space: nowrap; }
+.nx-tw table { width: 100%; } .nx-tw td, .nx-tw td:last-child { text-align: left; font-family: var(--f-body); font-variant-numeric: tabular-nums; padding-right: 14px; }
+@media (max-width: 720px) { .kbdhint { display: none; } }

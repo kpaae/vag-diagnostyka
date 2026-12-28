@@ -7,7 +7,7 @@ function createJournal(api) {
   const dstamp = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
   const tstamp = d => `${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const KINDS = {
-    raport: 'Raport', nagranie: 'Nagranie parametrów', rejestr: 'Rejestr jazdy', 'test-p0299': 'Test doładowania (P0299)', 'test-ogrzewanie': 'Test nagrzewania', 'test-map': 'Czujnik MAP (ciśnienia)', 'test-p2563': 'Strażnik P2563 (zimny start)', 'test-klima': 'Climatronic (nawiew i klapa)', 'test-akumulator': 'Akumulator',
+    raport: 'Raport', nagranie: 'Nagranie parametrów', rejestr: 'Rejestr jazdy', 'test-p0299': 'Test doładowania (P0299)', 'test-ogrzewanie': 'Test nagrzewania', 'test-map': 'Czujnik MAP (ciśnienia)', 'test-p2563': 'Strażnik P2563 (zimny start)', 'test-wastegate': 'Test wastegate (Następny krok)', 'test-klima': 'Climatronic (nawiew i klapa)', 'test-akumulator': 'Akumulator',
     'testy-obd': 'Testy sterownika (tryb 06)', skaner: 'Skaner pomiarów VAG', podsluch: 'Podsłuch magistrali', konsola: 'Konsola UDS', komunikacja: 'Log komunikacji'
   };
 
@@ -74,10 +74,10 @@ function createJournal(api) {
     const d = new Date(), ext = opt.ext || 'txt';
     const sess = session || `${dstamp(d)}_bez-polaczenia`;
     let e = opt.id ? (await all()).find(x => x.id === opt.id) : null;
-    const body = (ext === 'csv' ? '' : header(kind, title)) + text;
+    const body = opt.append && e ? `${e.text}\n\n${text}`.slice(-200000) : (ext === 'csv' ? '' : header(kind, title)) + text;
     const vin = cleanVin(api.vin());
-    if (e) Object.assign(e, { ts: d.getTime(), title: title || e.title, text: body, synced: false, err: null }, !e.vin && vin ? { vin } : {});
-    else e = { id: opt.id || `${d.getTime()}-${kind}`, ts: d.getTime(), session: sess, vin, kind, title: title || KINDS[kind] || kind, ext, text: body, synced: false, err: null, sha: {}, file: `${sess}/${tstamp(d)}-${kind}` };
+    if (e) Object.assign(e, { ts: d.getTime(), title: title || e.title, text: body, synced: false, err: null, hold: !!opt.hold }, !e.vin && vin ? { vin } : {});
+    else e = { id: opt.id || `${d.getTime()}-${kind}`, ts: d.getTime(), session: sess, vin, kind, title: title || KINDS[kind] || kind, ext, text: body, synced: false, err: null, hold: !!opt.hold, sha: {}, file: `${sess}/${tstamp(d)}-${kind}` };
     await put(e);
     await trim();
     render();
@@ -132,7 +132,7 @@ function createJournal(api) {
     syncing = true; lastErr = ''; render();
     let later = false;
     try {
-      const A = await all(), L = A.filter(e => !e.synced).reverse();
+      const A = await all(), L = A.filter(e => !e.synced && !(e.hold && e.session === session)).reverse();   // log trwającej sesji wysyłamy dopiero po jej końcu
       for (const e of L) {
         /* VIN wpisu: z samego wpisu, z innego wpisu tej sesji albo (bieżąca sesja) z auta. Wpis bieżącej sesji bez VIN czeka
            do 2 min, bo VIN odczytuje się chwilę po połączeniu. */

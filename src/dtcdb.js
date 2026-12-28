@@ -12,15 +12,16 @@ const DTC_SRC = {
   us: ['blog.usro.net', 'https://blog.usro.net/2025/04/bmw-fault-dtc-codes-complete-list-explained/'],
   ef: ['enginefinder.co.za (VW)', 'https://www.enginefinder.co.za/blog/problems/vw-error-codes-problems/'],
   bc: ['brightcoding.dev (VAG)', 'https://converter.brightcoding.dev/vag-obd-codes'],
+  rt6: ['Ross-Tech wiki: P0236', 'https://wiki.ross-tech.com/wiki/index.php/16620/P0236/000566'],
   rt: ['Ross-Tech wiki: P2563', 'https://wiki.ross-tech.com/wiki/index.php/18995/P2563/009571'],
   m1: ['Mitchell1: P2563 w Audi A3 2.0', 'https://mitchell1.com/shopconnection/suretrack-community-real-fix-boosting-audi-turbo/']
 };
 
 /* Brakujące opisy SAE (dołączane do DTC_DESC). */
 const DTC_EXTRA = {
-  P0014: 'Wałek rozrządu wydechowy – położenie (bank 1)',
+  P0014: 'Wałek rozrządu wydechowy – zbyt duże wyprzedzenie lub działanie układu (bank 1)',
   P0174: 'Mieszanka za uboga (bank 2)',
-  P0193: 'Ciśnienie paliwa w szynie – sygnał za wysoki',
+  P0193: 'Czujnik ciśnienia paliwa w szynie – sygnał za wysoki',
   P0341: 'Czujnik położenia wałka rozrządu – zakres lub działanie',
   P0430: 'Sprawność katalizatora poniżej progu (bank 2)',
   P0442: 'Układ odparowania paliwa (EVAP) – mały wyciek',
@@ -30,9 +31,9 @@ const DTC_EXTRA = {
   P2564: 'Czujnik położenia siłownika doładowania (wastegate) – sygnał za niski',
   P2565: 'Czujnik położenia siłownika doładowania (wastegate) – sygnał za wysoki',
   P00AF: 'Moduł sterowania doładowaniem A – działanie',
-  P0045: 'Zawór sterujący doładowaniem A – obwód',
-  P0047: 'Zawór sterujący doładowaniem A – sygnał za niski',
-  P0048: 'Zawór sterujący doładowaniem A – sygnał za wysoki',
+  P0045: 'Sterowanie doładowaniem A – przerwa w obwodzie',
+  P0047: 'Sterowanie doładowaniem A – sygnał za niski',
+  P0048: 'Sterowanie doładowaniem A – sygnał za wysoki',
   P0033: 'Zawór obejściowy turbosprężarki – obwód',
   P0034: 'Zawór obejściowy turbosprężarki – sygnał za niski',
   P0035: 'Zawór obejściowy turbosprężarki – sygnał za wysoki',
@@ -63,23 +64,23 @@ const DTC_EXTRA = {
 
 /* Przyczyny dla kodów SAE (VAG, BMW i inne). c = lista od najczęstszej, w = ostrzeżenie. */
 const DTC_CAUSES = {
-  P0299: { s: ['ef', 'bc'], c: ['Nieszczelność układu doładowania: pęknięta rura, kolanko, opaska, intercooler', 'Siłownik wastegate, zawór N75 lub zawór upustowy (diverter)', 'Nieszczelne przewody podciśnienia', 'Zacznij od próby ciśnieniowej dolotu'] },
-  P0234: { s: ['ef'], c: ['Wastegate zablokowany w pozycji zamkniętej', 'Zatkany przewód sterujący lub wadliwy zawór sterujący doładowaniem'], w: 'Długotrwałe nadmierne doładowanie jest groźne dla silnika.' },
+  P0299: { s: ['ef', 'bc'], c: ['Nieszczelność układu doładowania: pęknięta rura, kolanko, opaska, intercooler', 'Wastegate lub jego siłownik; w EA888 gen. 3 siłownik jest elektryczny (V465)', 'Zawór upustowy (diverter)', 'Tylko silniki ze sterowaniem podciśnieniem: zawór N75 i wężyki'], n: 'Zacznij od próby ciśnieniowej dolotu.' },
+  P0234: { s: ['ef'], c: ['Wastegate zablokowany w pozycji zamkniętej', 'Siłownik wastegate; przewód i zawór sterujący tylko w silnikach ze sterowaniem podciśnieniem'], w: 'Długotrwałe nadmierne doładowanie jest groźne dla silnika.' },
   P0300: { s: ['ef', 'bc', 'eu'], c: ['Cewki zapłonowe i świece (przetestuj zamianą cewek między cylindrami)', 'Osad na zaworach dolotowych w silnikach z wtryskiem bezpośrednim', 'Nieszczelność układu PCV/CCV (podciśnienie)', 'Wtryskiwacze'], w: 'Migająca kontrolka MIL oznacza ryzyko zniszczenia katalizatora.' },
-  P0171: { s: ['eu'], c: ['Nieszczelności dolotu, gumy, kolektor', 'Układ odmy (CCV/PCV)', 'Przepływomierz (MAF)', 'Słabe zasilanie paliwem: pompa, wtryskiwacze'] },
-  P0420: { s: ['eu', 'ef'], c: ['Najpierw sonda lambda za katalizatorem', 'Nieszczelność układu wydechowego', 'Wypadanie zapłonów lub uboga mieszanka (np. razem z P0171)', 'Dopiero na końcu zużyty katalizator'] },
+  P0171: { s: ['eu'], c: ['Nieszczelności dolotu, gumy, kolektor', 'Układ odmy (CCV/PCV)', 'Przepływomierz (MAF), jeśli auto go ma', 'Słabe zasilanie paliwem: pompa, wtryskiwacze'] },
+  P0420: { s: ['eu', 'ef'], c: ['Sonda lambda za katalizatorem (sprawdź sygnał, nie wymieniaj w ciemno)', 'Nieszczelność układu wydechowego', 'Wypadanie zapłonów lub uboga mieszanka (np. razem z P0171)', 'Zużyty katalizator'] },
   P0011: { s: ['ef', 'bc'], c: ['Zablokowany zawór N205 (VVT), często od brudnego lub zbyt niskiego oleju', 'Zła klasa lub zużyty olej i filtr', 'Rozciągnięty łańcuch lub zużyty fazownik'] },
-  P0016: { s: ['ef'], c: ['Rozciągnięty łańcuch rozrządu i zużyty napinacz', 'Wymieniaj łańcuch, napinacz i prowadnice, nie tylko czujniki', 'W VCDS sprawdź adaptację wałka: silnie ujemna wartość potwierdza rozciągnięcie'], w: 'Razem z P0341 i skrajną adaptacją łańcuch może przeskoczyć i zagiąć zawory. Nie jeźdź na siłę.' },
-  P0341: { s: ['ef'], c: ['Rozciągnięty łańcuch rozrządu (silniki TSI)', 'Sprawdź adaptację wałka w VCDS, zanim wymienisz czujnik'] },
-  P0087: { s: ['ef', 'fp'], c: ['Pompa wysokiego ciśnienia lub zapchany filtr', 'W TDI: pompa CP4', 'W BMW N54/N55: pompa HPFP, niska strona paliwa, czujniki ciśnienia'], w: 'Opiłki metalu w filtrze paliwa: zanieczyszczony cały układ, wymiana pompy, wtryskiwaczy i przewodów.' },
+  P0016: { s: ['ef'], c: ['Rozciągnięty łańcuch rozrządu i zużyty napinacz', 'Czujnik położenia wału lub wałka'], w: 'Razem z P0341 i skrajną adaptacją łańcuch może przeskoczyć i zagiąć zawory. Nie jeźdź na siłę.', n: 'W VCDS sprawdź adaptację wałka: duża odchyłka może wskazywać na rozciągnięcie, granica zależy od silnika.' },
+  P0341: { s: ['ef'], c: ['Rozciągnięty łańcuch rozrządu (silniki TSI)', 'Czujnik położenia wałka lub jego przewody'], n: 'Sprawdź adaptację wałka w VCDS, zanim wymienisz czujnik.' },
+  P0087: { s: ['ef', 'fp'], c: ['Pompa wysokiego ciśnienia lub zapchany filtr', 'W TDI: pompa CP4', 'Niska strona paliwa, czujniki ciśnienia'], w: 'Opiłki metalu w filtrze paliwa: zanieczyszczony cały układ, wymiana pompy, wtryskiwaczy i przewodów.' },
   P0193: { s: [], c: [] },
-  P0401: { s: ['ef'], c: ['Zapchany lub zablokowany zawór EGR', 'Zatkana chłodnica EGR lub zasadzony kolektor', 'Najpierw czyszczenie, potem wymiana'] },
+  P0401: { s: ['ef'], c: ['Zapchany lub zablokowany zawór EGR', 'Zatkana chłodnica EGR lub zasadzony kolektor'], n: 'Najpierw czyszczenie, potem wymiana.' },
   P0441: { s: ['bc'], c: ['Zawór odpowietrzania zbiornika (purge)'] },
   P0455: { s: ['bt'], c: ['Najpierw korek wlewu paliwa i jego uszczelka'] },
-  P2015: { s: ['ef', 'bc'], c: ['Nagar na klapach kolektora dolotowego (silniki z wtryskiem bezpośrednim)', 'Pęknięty drążek lub zużyty czujnik położenia klap', 'W VCDS ten sam błąd to 18447'] },
+  P2015: { s: ['ef', 'bc'], c: ['Nagar na klapach kolektora dolotowego (silniki z wtryskiem bezpośrednim)', 'Pęknięty drążek lub zużyty czujnik położenia klap'], n: 'W starszych sterownikach VCDS pokazuje 18447, w Simos18 to 15195.' },
   P2463: { s: ['ef'], c: ['Czujnik ciśnienia DPF', 'Rzeczywiście zapchany filtr po jeździe na krótkich trasach: wymuszona regeneracja, czyszczenie lub wymiana'] },
-  P2563: { s: ['rt', 'm1'], c: ['Wastegate zacina się albo ma luz: cięgno, sworzeń klapy, nagar (do EA888 gen. 3 są zestawy naprawcze wastegate)', 'Uszkodzony elektryczny siłownik wastegate albo jego czujnik położenia', 'Przewody i wtyczka siłownika', 'Po naprawie: podstawowe ustawienie siłownika doładowania w VCDS/ODIS'], w: 'Sterownik zwykle ogranicza wtedy moc i zapala EPC. Jazda z pełnym obciążeniem do czasu naprawy nie ma sensu.' },
-  P0014: { s: ['bt'], c: ['Elektrozawór VANOS nie doprowadza wałka do zadanej pozycji: brud, olej, łańcuch (patrz 2A82)'] }
+  P2563: { s: ['rt', 'm1'], c: ['Wastegate zacina się albo ma luz: cięgno, sworzeń klapy, nagar (do EA888 gen. 3 są zestawy naprawcze wastegate)', 'Uszkodzony elektryczny siłownik wastegate albo jego czujnik położenia', 'Przewody i wtyczka siłownika'], w: 'Sterownik może ograniczyć moc i zapalić kontrolkę.', n: 'Po naprawie: podstawowe ustawienie siłownika doładowania w VCDS lub ODIS.' },
+  P0236: { s: ['rt6'], c: ['Nieszczelność przewodów doładowania lub intercoolera', 'Przewody i wtyczka czujnika G31', 'Czujnik ciśnienia doładowania G31', 'Siłownik doładowania V465'], n: 'Według Ross-Tech błąd powstaje, gdy czujniki doładowania, kolektora i ciśnienia atmosferycznego różnią się o ponad 75 mbar (7,5 kPa). Opis ogólny VAG, nie dla konkretnego sterownika.' }
 };
 
 /* Kody BMW, klucz = 6 znaków hex z UDS lub 4 znaki (starsze oznaczenia ISTA). d = opis, c = przyczyny. */
@@ -134,7 +135,8 @@ function dtcInfo(code, bmw) {
   }
   const e = DTC_CAUSES[k];
   if (!e || (!e.c.length && !e.w)) return null;
-  return { desc: DTC_DESC[k] || '', causes: e.c, warn: e.w || '', note: '', uncertain: false, src: (e.s || []).map(x => DTC_SRC[x]).filter(Boolean) };
+  return { desc: DTC_DESC[k] || '', causes: e.c, warn: e.w || '', note: e.n || '', uncertain: false, src: (e.s || []).map(x => DTC_SRC[x]).filter(Boolean) };
 }
 function bmwDesc(code) { const e = dtcInfo(code, true); return e ? e.desc : ''; }
 Object.assign(DTC_DESC, DTC_EXTRA);
+for (const k in DTC_SIMOS_PL) if (!DTC_DESC[k]) DTC_DESC[k] = DTC_SIMOS_PL[k];

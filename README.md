@@ -6,9 +6,13 @@ Webowa aplikacja diagnostyczna dla aut grupy VAG (VW, Audi, Seat/Cupra, Škoda) 
 
 ## Widok prosty i MacBook
 
-Domyślnie widać tylko dwie zakładki: **Diagnoza** (błędy, strażnik P2563 i P0236, ciśnienia przed przepustnicą i w kolektorze, obroty turbo, wastegate, napięcie z krótką oceną) i **Błędy** (pełny skan). Przycisk „Więcej zakładek” pokazuje resztę (Start, Klima i temperatury, Wszystkie dane, P0299 · EPC, Logi, Narzędzia, Stan); wybór jest zapamiętany.
+Domyślnie widać trzy zakładki: **Następny krok** (co zrobić teraz, kartka dla warsztatu, minutowy pomiar wastegate przy samym zapłonie, kontrola po naprawie), **Diagnoza** (błędy, strażnik P2563 i P0236, ciśnienia, wastegate, napięcie z krótką oceną) i **Błędy** (pełny skan). „Więcej zakładek” pokazuje resztę; wybór jest zapamiętany. Skróty na Macu: `1` Następny krok, `2` Diagnoza, `3` Błędy, `S` skanuj.
 
-Na komputerze (Mac, Windows) przyciskiem głównym jest **Port COM** i łączymy się bezpośrednio z adapterem, bez mostu. Na Macu: Chrome lub Edge, adapter sparowany w Ustawieniach systemu → Bluetooth. Safari i Firefox nie mają Web Serial, tam zostaje most („Inne urządzenie”). Skróty na Macu: `1` Diagnoza, `2` Błędy, `S` skanuj.
+**Połączenie na Macu** (Chrome lub Edge, bez mostu): wybierz port z „cu.” na początku, np. `cu.V-LINK`. Web Serial nie podaje nazw portów, a macOS pokazuje też porty, które się otwierają i milczą. Aplikacja sprawdza więc naraz wszystkie dozwolone porty (ATI, do 9 s) i zostawia ten, który odpowie. Gdy wszystkie milczą, próbuje jeszcze portu Bluetooth przeglądarki i ponawia. Łączenie można anulować, a zerwane albo zawieszone łącze (3 polecenia bez żadnego znaku) wykrywa się samo i jest ponawiane do 3 razy. Zgoda na port systemowy znika po zamknięciu Chrome, wtedy trzeba wskazać go ponownie.
+
+**Tryb awaryjny wastegate**: zadane ≤ 6 % przy puszczonym gazie w jeździe przez 3 s. W logach 22.11–19.12 taki stan występował prawie wyłącznie po nieudanym teście P2563.
+
+**Kontekst błędów VAG**: przebieg i data to pierwszy zapis błędu, nie ostatnie wystąpienie (sprawdzone na P2563: licznik wzrósł 71→167, a przebieg i data się nie zmieniły).
 
 ## Układ zakładek
 

@@ -272,7 +272,7 @@ const DERIVED = [
 
 /* Opisy kodów SAE (ogólne, tłumaczenie własne). Kody producenta nie mają opisu. */
 const DTC_DESC = {
-  P0011: 'Wałek rozrządu dolotowy – położenie lub działanie układu (bank 1)',
+  P0011: 'Wałek rozrządu dolotowy – zbyt duże wyprzedzenie lub działanie układu (bank 1)',
   P0016: 'Korelacja wału korbowego i wałka rozrządu (bank 1)',
   P0087: 'Ciśnienie paliwa w szynie za niskie',
   P0088: 'Ciśnienie paliwa w szynie za wysokie',
@@ -295,7 +295,7 @@ const DTC_DESC = {
   P0117: 'Czujnik temperatury płynu chłodzącego – sygnał za niski',
   P0118: 'Czujnik temperatury płynu chłodzącego – sygnał za wysoki',
   P0121: 'Czujnik położenia przepustnicy – zakres lub działanie',
-  P0128: 'Silnik nagrzewa się za wolno (termostat)',
+  P0128: 'Temperatura płynu poniżej temperatury regulacji termostatu',
   P0130: 'Sonda lambda, bank 1 czujnik 1 – obwód',
   P0133: 'Sonda lambda, bank 1 czujnik 1 – wolna reakcja',
   P0135: 'Grzałka sondy lambda, bank 1 czujnik 1 – obwód',
@@ -309,7 +309,7 @@ const DTC_DESC = {
   P0238: 'Czujnik ciśnienia doładowania – sygnał za wysoki',
   P0243: 'Zawór sterujący wastegate – obwód',
   P0299: 'Za niskie ciśnienie doładowania (underboost)',
-  P0300: 'Losowe wypadanie zapłonów',
+  P0300: 'Wypadanie zapłonów losowe lub w wielu cylindrach',
   P0301: 'Wypadanie zapłonów – cylinder 1',
   P0302: 'Wypadanie zapłonów – cylinder 2',
   P0303: 'Wypadanie zapłonów – cylinder 3',
@@ -338,7 +338,7 @@ const DTC_DESC = {
   P2188: 'Mieszanka za bogata na biegu jałowym (bank 1)',
   P2279: 'Nieszczelność układu dolotowego',
   P2293: 'Regulator ciśnienia paliwa 2 – działanie',
-  P2563: 'Czujnik położenia sterowania turbosprężarki – zakres lub działanie'
+  P2563: 'Czujnik położenia siłownika doładowania (wastegate) – zakres lub działanie'
 };
 
 const ELM_ERRORS = ['NO DATA', 'CAN ERROR', 'BUS ERROR', 'BUS INIT', 'BUFFER FULL', 'DATA ERROR', 'FB ERROR', 'STOPPED', 'UNABLE TO CONNECT', 'ERR', 'LV RESET', 'ACT ALERT'];
@@ -370,11 +370,13 @@ function saeCode(a, b) { return 'PCBU'[a >> 6] + ((a >> 4) & 3) + (a & 0xF).toSt
 /* BMW pokazuje kody jako 6 znaków hex (np. 120308), a nie kody SAE. */
 function decodeUdsDtc(b0, b1, b2, st, bmw) {
   const code = bmw ? hex2(b0) + hex2(b1) + hex2(b2) : saeCode(b0, b1);
-  const flags = [st & 0x01 ? 'aktywny' : 'zapisany'];
+  /* ISO 14229: 0x01 bez zakończonego testu w tym cyklu (0x40) to wynik z wcześniejszego cyklu. 0x80 = moduł żąda kontrolki, niekoniecznie MIL. */
+  const flags = [st & 0x01 ? 'aktywny' : st & 0x08 ? 'zapisany' : 'obecnie nieaktywny'];
+  if (st & 0x01 && st & 0x40) flags.push('wynik z wcześniejszego cyklu, w tym jeszcze niesprawdzony');
   if (st & 0x08) flags.push('potwierdzony');
   if (st & 0x04) flags.push('oczekujący');
   if (st & 0x80) flags.push('kontrolka');
-  if (st & 0x02) flags.push('w tym cyklu jazdy');
+  if (st & 0x02) flags.push('wystąpił w tym cyklu');
   flags.push('status 0x' + hex2(st));
   return { code, ftb: hex2(b2), raw: hex2(b0) + hex2(b1) + hex2(b2), full: bmw ? code : `${code}-${hex2(b2)}`, status: st, real: (st & 0xAF) !== 0, flags, active: !!(st & 1), mil: !!(st & 0x80), desc: (bmw ? bmwDesc(code) : DTC_DESC[code]) || '' };
 }
@@ -416,7 +418,7 @@ class ELM {
     this.t = transport; this.log = log || (() => {});
     this.buf = ''; this.waiter = null; this.q = Promise.resolve(); this.opq = Promise.resolve();
     this.fcOk = true; this.cur = null; this.multiPid = true; this.onWarn = null; this.ident = '';
-    this.st = '64'; this.countOk = true; this.mon = null; this.stale = false; this.multiFail = 0; this.multiDidFail = 0;
+    this.st = '64'; this.countOk = true; this.mon = null; this.stale = false; this.silent = 0; this.dead = null; this.onSilent = null; this.multiFail = 0; this.multiDidFail = 0;
     transport.onData(s => {
       if (this.mon) { this.mon(s); return; }
       this.buf += s;
@@ -436,19 +438,30 @@ class ELM {
         this.stale = false;
       }
       this.buf = '';
+      if (this.dead) throw this.dead;
+      /* Zapis też podlega limitowi czasu: przy martwym łączu Bluetooth write() potrafi nigdy się nie skończyć. */
+      let tm = null, late = false, werr = null, wdone = false;
       const done = new Promise(res => {
         this.waiter = res;
-        setTimeout(() => { if (this.waiter === res) { this.waiter = null; this.stale = true; res(); } }, timeout);
+        tm = setTimeout(() => { if (this.waiter === res) { this.waiter = null; this.stale = true; late = true; res(); } }, timeout);
       });
-      await this.t.write(cmd + '\r');
-      await done;
+      const wr = Promise.resolve().then(() => this.t.write(cmd + '\r')).then(() => { wdone = true; }, e => { wdone = true; werr = e; const w = this.waiter; this.waiter = null; w && w(); });
+      await done; clearTimeout(tm);
+      if (!wdone && !late) await Promise.race([wr, sleep(1000)]);
+      if (this.dead) throw this.dead;
+      if (werr) throw werr;
       const raw = this.buf; this.buf = '';
+      /* ELM327 zawsze coś odpisuje (choćby NO DATA). Trzy polecenia z rzędu bez ani jednego znaku = łącze nie żyje,
+         nawet gdy system nadal uważa port za otwarty (tak robi macOS). Most ma własną kontrolę łącza. */
+      if (late && !raw && timeout >= 1500) { if (++this.silent === 3 && this.onSilent && !this.t.batch) this.onSilent(); } else if (raw) this.silent = 0;
       return this.linesOf(cmd, raw);
     };
     const p = this.q.then(run, run);
     this.q = p.catch(() => {});
     return p;
   }
+  /* Łącze zerwane albo użytkownik przerwał łączenie: czekające i kolejne polecenia kończą się od razu błędem. */
+  kill(msg) { this.dead = new Error(msg || 'Połączenie z adapterem zostało przerwane.'); const w = this.waiter; this.waiter = null; w && w(); }
   linesOf(cmd, raw) {
     let lines = String(raw || '').replace(/>/g, '').split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
     if (lines.length && lines[0].replace(/\s/g, '').toUpperCase() === cmd.replace(/\s/g, '').toUpperCase()) lines = lines.slice(1);
@@ -473,14 +486,13 @@ class ELM {
   op(fn) { const p = this.opq.then(() => fn()); this.opq = p.catch(() => {}); return p; }
 
   async init() {
-    /* Adapter na klasycznym Bluetooth (zwłaszcza na macOS) bywa gotowy dopiero po kilku sekundach od otwarcia portu: próbujemy kilka razy. */
+    /* Port szeregowy jest sprawdzany przed uzgadnianiem (probePorts w app.js), więc tu wystarczą dwie próby. */
     let id = [];
-    for (let n = 0; n < 4 && !id.length; n++) {
-      await this.send('ATZ', n ? 4000 : 5000); await sleep(n ? 1500 : 800);
+    for (let n = 0; n < 2 && !id.length; n++) {
+      await this.send('ATZ', 5000); await sleep(n ? 1500 : 800);
       id = await this.send('ATI', 3500);
-      if (!id.length && this.onWarn === undefined) { /* bez ostrzeżeń w trybach bez interfejsu */ }
     }
-    if (!id.length) throw new Error('Adapter nie odpowiada. Sprawdź: (1) adapter jest w gnieździe OBD, zapłon włączony, dioda świeci; (2) telefon ani inna aplikacja nie jest teraz połączona z adapterem (przyjmuje jedno połączenie); (3) na Macu wybrano port sparowanego adaptera (np. cu.OBDII, cu.Vgate), a nie „cu.Bluetooth-Incoming-Port”, który zawsze otwiera się, ale milczy.');
+    if (!id.length) throw Object.assign(new Error('Adapter nie odpowiada na polecenia.'), { code: 'silent' });
     for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP6', 'ATCAF1', 'ATAT1', 'ATST64']) await this.send(c);
     this.ident = id.join(' ');
     return this.ident;
@@ -651,13 +663,13 @@ class ELM {
   }
   async readLive(defs) {
     await this.selectObd();
-    const out = {}; const queue = [...defs];
-    this.respLen = this.respLen || {};
+    this.respLen = this.respLen || {}; this.solo = this.solo || new Set(); this.mute = this.mute || {};
+    const out = {}; const queue = defs.filter(d => !((this.mute[d.pid] || 0) >= 3));
     /* Cyfra liczby odpowiedzi na końcu zapytania (np. 010C0D1): adapter oddaje wynik zaraz po odpowiedzi sterownika,
        zamiast czekać, czy odezwie się ktoś jeszcze. Używana, gdy znamy już długość odpowiedzi. Przy odpowiedziach
        wieloramkowych sprawdzamy, czy adapter ich nie ucina; jeśli tak, wyłączamy ją dla nich. */
     const plan = () => {
-      const n = this.multiPid ? Math.min(6, queue.length) : 1;
+      let n = 1; if (this.multiPid && !this.solo.has(queue[0].pid)) while (n < 6 && n < queue.length && !this.solo.has(queue[n].pid)) n++;
       const ch = queue.splice(0, n);
       const key = ch.map(d => d.pid).join(','), known = this.respLen[key];
       /* Cyfra liczy ramki CAN, nie całe odpowiedzi: przy odpowiedzi wieloramkowej podajemy liczbę ramek (pierwsza 6 bajtów, kolejne po 7). */
@@ -695,6 +707,12 @@ class ELM {
     let guard = 0;
     while (queue.length && guard++ < 60) {
       const P = plan(); const r = await this.request(P.req, { attempts: 2 });
+      /* Sterownik w tym cyklu już odpowiadał, więc milczy tylko ta grupa: pytamy o nią pojedynczo, a parametr bez odpowiedzi
+         po 3 próbach pomijamy do końca połączenia. Wcześniej jeden taki parametr ucinał odczyt wszystkich następnych. */
+      if (silent(r) && !P.useCount && Object.keys(out).length) {
+        if (P.n > 1) { P.ch.forEach(d => this.solo.add(d.pid)); queue.unshift(...P.ch); } else { const k = P.ch[0].pid; this.mute[k] = (this.mute[k] || 0) + 1; }
+        continue;
+      }
       if (silent(r)) {
         if (!P.useCount) { this.silentAt = Date.now(); break; }
         const r2 = await this.request(P.req.slice(0, -1), { attempts: 1 });
@@ -787,7 +805,7 @@ class ELM {
     const ext = [];
     for (let rec = 1; rec <= 8; rec++) {
       const r = await this.ureq(mod, '1906' + raw + hex2(rec), { attempts: 2 });
-      if (r.err) { if (rec > 4) break; continue; }
+      if (r.err) { if (rec > 4 || (rec > 2 && ext.length && String(r.nrc) === '31')) break; continue; }   // Simos18: rekordów 03+ nie ma, każde pytanie to 0,5 s
       const b = bytesOf(r.data).slice(6);
       if (b.length > 1 && b[0] === rec) ext.push({ rec, bytes: b.slice(1) });
     }
@@ -988,13 +1006,20 @@ class ELM {
     }
     return null;
   }
+  /* Status jednego kodu z nagłówka danych rozszerzonych (19 06): ok. 0,9 s zamiast nawet 10 s dla całej listy (19 02),
+     na którą Simos18 odpowiada „czekaj”. null = sterownik nie podał (np. kod nigdy nie zapisany). */
+  async readDtcStatus(mod, raw) {
+    const r = await this.ureq(mod, '1906' + raw + '01', { attempts: 2 });
+    return r.err || !r.data.startsWith('5906' + raw) ? null : bytesOf(r.data)[5];
+  }
   async readModuleDtcs(mod) {
     if (mod.bmw != null) return this.readBmwDtcs(mod);
     await this.select(mod.tx, mod.rx);
     /* Maska 0xFF zwraca u VAG wszystkie kody obsługiwane przez moduł (status 0x50 = test jeszcze nie wykonany),
        a nie tylko usterki. Pytamy o statusy usterek (0x2F), a drugi raz o same potwierdzone (0x08), gdy odpowiedź jest za długa. */
-    let r = null, switched = false;
+    let r = null, switched = false, used = 0;
     for (const mask of [0x2F, 0x08]) {
+      used = mask;
       r = await this.request('1902' + hex2(mask));
       if (r.err && r.nrc && !switched) { const s = await this.request('1003'); if (!s.err) { switched = true; r = await this.request('1902' + hex2(mask)); } }
       if (!r.err) break;
@@ -1004,12 +1029,14 @@ class ELM {
     const b = bytesOf(r.data).slice(3); const all = [];
     for (let i = 0; i + 3 < b.length; i += 4) all.push(decodeUdsDtc(b[i], b[i + 1], b[i + 2], b[i + 3]));
     const dtcs = all.filter(d => d.real);
-    return { dtcs, untested: all.length - dtcs.length };
+    return { dtcs, untested: all.length - dtcs.length, mask: used };
   }
-  async scanModule(mod, deep = true) {
+  /* known: dane identyfikacyjne z wcześniejszego skanu tego auta (nie czytamy ich od nowa przy szybkim skanie). */
+  async scanModule(mod, deep = true, known = null) {
     if (!(await this.probe(mod, deep))) return null;
     const info = { ...mod, ident: {} };
-    for (const [did, label, kind] of (mod.bmw != null ? BMW_IDENT_DIDS : IDENT_DIDS)) { const v = await this.readDid(mod, did, kind === 'hex'); if (v) info.ident[label] = v; }
+    if (known && Object.keys(known).length) info.ident = { ...known };
+    else for (const [did, label, kind] of (mod.bmw != null ? BMW_IDENT_DIDS : IDENT_DIDS)) { const v = await this.readDid(mod, did, kind === 'hex'); if (v) info.ident[label] = v; }
     if (mod.bmw != null && !Object.keys(info.ident).length) {   // E-series (KWP2000): identyfikacja 0x1A 0x80
       const r = await this.ureq(mod, '1A80', { attempts: 2 }); if (!r.err) info.ident['Identyfikacja (KWP)'] = asciiOrHex(bytesOf(r.data).slice(2));
     }
@@ -1019,7 +1046,7 @@ class ELM {
       /* VAG: numer błędu to własny numer producenta, nie kod SAE. Kod P i opis tylko z bazy znanego sterownika. */
       const engine = mod.tx === 0x7E0;
       if (engine) { const fam = vagEcuFamily(info.ident['Nr części']); if (fam) { info.family = fam; info.ident['Rodzina sterownika'] = fam; } }
-      info.dtcs = info.dtcs.map(x => resolveVagDtc(x, info.family, engine));
+      info.dtcs = info.dtcs.map(x => resolveVagDtc(x, info.family, engine, mod.addr));
       /* Kontekst każdego błędu (ile razy, przy jakim przebiegu, kiedy): VAG trzyma go w danych rozszerzonych. */
       for (const x of info.dtcs.slice(0, 12)) { try { x.details = await this.readDtcDetails(mod, x.raw); } catch (e) { x.details = { err: e.message, ext: [], snap: null }; } }
     }

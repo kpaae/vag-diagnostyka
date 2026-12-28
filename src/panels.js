@@ -973,8 +973,10 @@ function createPanels(api) {
     if (t === 'boost') { updMinis('bLive'); renderBoostResult(); }
     if (t === 'heat') { const h = $('#hTemps'); if (h) { h.innerHTML = minis(TEMP_KEYS); updMinis('hTemps'); } updMinis('hLive'); renderHeatResult(); }
   }
-  function tick() {
+  /* live = sterownik odpowiedział w tym cyklu. Bez tego do testów trafiały zamrożone obroty (np. 762) razem z ciśnieniem po zgaszeniu silnika i test MAP pokazywał „101 kPa na jałowym”. */
+  function tick(live = true) {
     autoTick();
+    if (!live) return;
     const v = api.vals();
     if (bt.running) {
       if (bt.samples.length < 20000) { const sm = sampleBoost(v); bt.samples.push(sm); if (sm.pedal != null) { if (sm.pedal > (bt.pedMax ?? 0)) bt.pedMax = sm.pedal; if (bt.pedMin == null || sm.pedal < bt.pedMin) bt.pedMin = sm.pedal; } }
