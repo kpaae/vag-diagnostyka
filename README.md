@@ -6,7 +6,7 @@ Webowa aplikacja diagnostyczna dla aut grupy VAG (VW, Audi, Seat/Cupra, Škoda) 
 
 ## Widok prosty i MacBook
 
-Domyślnie widać trzy zakładki: **Następny krok** (co zrobić teraz, kartka dla warsztatu, minutowy pomiar wastegate przy samym zapłonie, kontrola po naprawie), **Diagnoza** (błędy, strażnik P2563 i P0236, ciśnienia, wastegate, napięcie z krótką oceną) i **Błędy** (pełny skan). „Więcej zakładek” pokazuje resztę; wybór jest zapamiętany. Skróty na Macu: `1` Następny krok, `2` Diagnoza, `3` Błędy, `S` skanuj.
+Domyślnie widać trzy zakładki: **Następny krok** (co zrobić teraz: zimny pomiar wastegate z 5 włączeń zapłonu i 3 minut po starcie, oględziny, sesja VCDS, kontrola po naprawie), **Diagnoza** (błędy, strażnik P2563 i P0236, ciśnienia, wastegate, napięcie z krótką oceną) i **Błędy** (pełny skan). „Więcej zakładek” pokazuje resztę; wybór jest zapamiętany. Skróty na Macu: `1` Następny krok, `2` Diagnoza, `3` Błędy, `S` skanuj.
 
 **Połączenie na Macu** (Chrome lub Edge, bez mostu): wybierz port z „cu.” na początku, np. `cu.V-LINK`. Web Serial nie podaje nazw portów, a macOS pokazuje też porty, które się otwierają i milczą. Aplikacja sprawdza więc naraz wszystkie dozwolone porty (ATI, do 9 s) i zostawia ten, który odpowie. Gdy wszystkie milczą, próbuje jeszcze portu Bluetooth przeglądarki i ponawia. Łączenie można anulować, a zerwane albo zawieszone łącze (3 polecenia bez żadnego znaku) wykrywa się samo i jest ponawiane do 3 razy. Zgoda na port systemowy znika po zamknięciu Chrome, wtedy trzeba wskazać go ponownie.
 

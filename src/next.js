@@ -1,19 +1,18 @@
 /* ===== Następny krok: jedna zakładka, która mówi, co zrobić teraz =====
-   Audyt logów 22.11–19.12: P2563 wypada przy włączeniu zapłonu, przy gaszeniu i kilka sekund po otwarciu wastegate pod obciążeniem.
-   Logi nie rozstrzygną między mechaniką, czujnikiem, wiązką i sterownikiem, więc następnym krokiem jest warsztat. Aplikacja dokłada
-   jeden krótki pomiar przy samym zapłonie i sama wykrywa tryb awaryjny (zadane 5 % przy puszczonym gazie). */
+   Plan po naradzie czterech niezależnych ocen (29.12): najpierw surowe napięcie czujnika wastegate na zimno (5 włączeń zapłonu i 3 min
+   po starcie), potem oględziny wtyczki i cięgna, potem jedna sesja VCDS. Adaptacja i części dopiero na końcu. Aplikacja tylko czyta. */
 function createNext(api) {
   const $ = s => document.querySelector(s);
   const { esc } = api;
   const KEYS = ['rpm', 'speed', 'pedal', 'coolant', 'ecuV', 'wgU', 'wgUsp', 'wgV', 'wgVl', 'wgDuty'];
-  const NEED = 8, STEP = 64 * 5 / 32768;                         // jeden krok przetwornika: 0x40
+  const NEED = 8, COLD = 40, KEYSN = 5, CAP = 180000, STEP = 64 * 5 / 32768;                         // jeden krok przetwornika: 0x40
   const med = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
   const n = (v, d = 1) => v == null || !isFinite(v) ? '—' : api.fmtNum(v, d);
-  const blank = () => ({ v: 2, vin: null, on: [], fb: [], fixed: null });
+  const blank = () => ({ v: 2, vin: null, on: [], fb: [], fixed: null, cap: null, insp: null });
   let S = blank();
   try { const x = JSON.parse(api.store.get('nextWg', '')); if (x && x.v === 2) S = { ...blank(), ...x }; } catch (e) {}
   const save = () => api.store.set('nextWg', JSON.stringify(S));
-  let link = null, seg = null, miss = 0, segN = 0, wasOff = true, asked = 0, ext = false, refused = '', fbT = 0, okT = 0, fb = false, rows = [], t0 = 0, lastRow = 0;
+  let link = null, seg = null, miss = 0, segN = 0, wasOff = true, asked = 0, ext = false, refused = '', fbT = 0, okT = 0, fb = false, rows = [], t0 = 0, lastRow = 0, cap = null;
 
   const keysFor = tab => tab === 'next' || (api.elm() && api.brand() === 'vag') ? KEYS : null;
 
@@ -29,15 +28,25 @@ function createNext(api) {
     else { api.logLine('— napięcie czujnika wastegate: ' + (r.err || r.data)); if (r.nrc && r.nrc !== '22') refused = r.err; }
   }
   async function sample(e, live) {
-    if (link !== e) { link = e; seg = null; miss = 0; wasOff = true; asked = 0; ext = false; refused = ''; fbT = okT = 0; fb = false; rows = []; t0 = Date.now(); }
+    if (link !== e) { link = e; seg = null; miss = 0; wasOff = true; asked = 0; ext = false; refused = ''; fbT = okT = 0; fb = false; rows = []; t0 = Date.now(); cap = null; }
     if (api.brand() !== 'vag') return;
     const vin = api.vin(); if (vin && S.vin !== vin) { if (S.vin) S = blank(); S.vin = vin; save(); }
-    if (!live) { if (++miss >= 3) { wasOff = true; seg = null; fbT = 0; fb = false; } return; }
+    if (!live) { if (++miss >= 3) { wasOff = true; seg = null; fbT = 0; fb = false; endCap(); } return; }
     miss = 0;
     const v = api.vals(), now = Date.now(), off = v.rpm != null && v.rpm < 50, run = (v.rpm ?? 0) >= 400;
-    if (now - lastRow >= 900) { lastRow = now; rows.push([((now - t0) / 1000).toFixed(1), v.rpm, v.speed, v.pedal, v.coolant, v.ecuV, v.wgU, v.wgUsp, v.wgV, v.wgVl, v.wgDuty]); if (rows.length > 7200) rows.shift(); }
+    if (now - lastRow >= (seg && !seg.rec || cap ? 200 : 900)) { lastRow = now; rows.push([((now - t0) / 1000).toFixed(1), v.rpm, v.speed, v.pedal, v.coolant, v.ecuV, v.wgU, v.wgUsp, v.wgV, v.wgVl, v.wgDuty]); if (rows.length > 7200) rows.shift(); }
     if (run) {
       wasOff = false; seg = null;
+      /* Zimny start: 3 minuty po uruchomieniu. Zapisujemy, czy przy zamrożonym położeniu zmienia się napięcie i wysterowanie. */
+      if (!cap && !S.cap && v.coolant != null && v.coolant <= COLD && coldOn().length) cap = { at: now, ect: v.coolant, fz: 0, ft: null, fp: null, V: [], D: [], mv: false };
+      if (cap && !cap.end) {
+        if (api.fresh('wgU') && v.wgU != null && v.wgUsp != null) {
+          if (cap.p0 == null) cap.p0 = v.wgU; if (Math.abs(v.wgU - cap.p0) > 3) cap.mv = true;
+          if (Math.abs(v.wgU - v.wgUsp) > 15 && (cap.fp == null || Math.abs(v.wgU - cap.fp) <= 1)) { if (cap.ft == null) { cap.ft = now; cap.fp = v.wgU; } cap.fz = Math.max(cap.fz, now - cap.ft); if (api.fresh('wgV') && v.wgV != null) cap.V.push(v.wgV); if (api.fresh('wgDuty') && v.wgDuty != null) cap.D.push(v.wgDuty); }
+          else { cap.ft = null; cap.fp = null; }
+        }
+        if (now - cap.at >= CAP) endCap(true);
+      }
       /* Tryb awaryjny: zadane ≤ 6 % przy puszczonym gazie w jeździe. W logach 410 z 410 próbek po nieudanym teście i 4 z 1849 bez niego. */
       if (api.fresh('wgUsp') && v.wgUsp != null && v.pedal != null && v.pedal < 17 && (v.speed ?? 0) > 15) {
         if (v.wgUsp <= 6) { okT = 0; fbT = fbT || now; if (!fb && now - fbT >= 3000) { fb = true; S.fb.push({ at: fbT, ect: v.coolant, v: v.speed }); S.fb = S.fb.slice(-20); save(); api.mark(`tryb awaryjny wastegate: zadane 5 % przy puszczonym gazie, płyn ${n(v.coolant, 0)} °C, ${n(v.speed, 0)} km/h`); report('tryb awaryjny'); } }
@@ -60,6 +69,13 @@ function createNext(api) {
     const tested = seg.st != null && !(seg.st & 0x40), ready = seg.V.length >= NEED || refused || !api.avail('wgV') && asked >= 2;
     if (ready && (tested || now - seg.at > 40000)) keep(seg);
   }
+  const span = a => a && a.length ? [Math.min(...a), Math.max(...a)] : null;
+  const coldOn = () => S.on.filter(r => r.ect != null && r.ect <= COLD && Date.now() - r.at < 432e5);
+  function endCap(full) {
+    if (!cap || cap.end) return; const ms = Date.now() - cap.at; cap.end = true;
+    if (full || ms > 90000) { S.cap = { at: cap.at, s: Math.round(ms / 1000), ect: cap.ect, fz: Math.round(cap.fz / 1000), v: span(cap.V), d: span(cap.D), mv: cap.mv }; save(); report('zimny start, 3 minuty'); }
+    if (!full) cap = null;
+  }
   function keep(g) {
     const first = !g.rec, r = { id: g.id, at: g.at, ect: g.ect, u: med(g.u), v: med(g.V), l: med(g.L), d: med(g.D), sp: g.V.length ? Math.max(...g.V) - Math.min(...g.V) : null, raw: g.raw, st: g.st ?? null, no: refused || '' };
     const ch = g.rec && g.rec.st !== r.st; g.rec = r;
@@ -79,15 +95,28 @@ function createNext(api) {
     'Adaptacja IDE04304 i kasowanie błędu dopiero na końcu, po sprawdzeniu mechaniki.'];
   const last = () => S.on[S.on.length - 1] || null;
   const line = r => `${dt(r.at)}: płyn ${n(r.ect, 0)} °C, ${n(r.u, 2)} V, test P2563 ${res(r)} (status ${hx(r.st)})${r.v != null ? `, czujnik ${n(r.v, 3)} V, wyuczone ${n(r.l, 3)} V, różnica ${steps(r)} kroków pomiaru` : r.no ? ', napięcie czujnika: sterownik odmówił' : ''}`;
+  /* Opis bez wyroku: nazwy i skala odczytów są założone, a jeden spokojny pomiar nie wyklucza usterki okresowej. */
+  function reading() {
+    const L = coldOn().length ? coldOn() : S.on.filter(r => r.v != null), W = L.filter(r => r.v != null), out = [];
+    if (!W.length) out.push(refused || S.on.some(r => r.no) ? 'Sterownik nie podał napięcia czujnika, więc odczyta je dopiero VCDS (IDE00396 i IDE03934).' : 'Brak napięcia czujnika w pomiarach.');
+    else {
+      const st = W.map(steps).filter(x => x != null), sp = Math.max(...W.map(r => r.sp || 0)) / STEP, lo = Math.min(...st), hi = Math.max(...st);
+      if (st.length) out.push(`Różnica od wyuczonej: ${lo === hi ? lo : `${lo} do ${hi}`} kroków. ${Math.max(Math.abs(lo), Math.abs(hi)) > 10 ? 'To dużo: przesunął się ogranicznik albo rozjechał czujnik. Z odczytu nie da się ich odróżnić.' : 'To mało, ale nie wyklucza usterki okresowej.'}`);
+      if (sp > 3 || hi - lo > 5) out.push('Napięcie skacze lub zmienia się między włączeniami, choć nic się nie rusza. Najpierw podejrzane są wtyczka, wiązka i czujnik.');
+    }
+    const T = L.filter(r => r.st != null && !(r.st & 0x40)); if (T.length) out.push(`P2563 nie przeszedł w ${T.filter(r => r.st & 1).length} z ${T.length} testów.`);
+    if (S.cap) out.push(S.cap.fz >= 5 ? `Po starcie położenie stało ${S.cap.fz} s mimo innej wartości zadanej${S.cap.d ? `, wysterowanie silnika w tym czasie: ${n(S.cap.d[0], 0)} do ${n(S.cap.d[1], 0)}` : ''}. ${S.cap.d ? 'Duże wysterowanie wskazuje na opór lub silnik siłownika, bliskie zera na sterownik, który przestał nim sterować.' : ''}` : 'Po starcie położenie nie zamarło na dłużej niż 5 s.');
+    return out;
+  }
   function sheet() {
     return ['SEAT Ibiza Cupra 2016, 1.8 TFSI (Simos18), elektryczny wastegate', 'Błąd: P2563 (VAG 14846), czujnik położenia siłownika doładowania. EPC po 1–3 min jazdy, spadek mocy.', '',
       'Kiedy wypada: przy włączeniu zapłonu, przy gaszeniu silnika i kilka sekund po otwarciu wastegate pod obciążeniem. Na zimno i na ciepło.', 'Licznik błędu: 77 (24.11), 104 (30.11), 167 (19.12).', '',
       'Proszę sprawdzić po kolei:', ...CHECK.map((x, i) => `${i + 1}. ${x}`), '',
       'Dodatkowo: 29–30.11 był też P0236. Czujnik przed przepustnicą chwilami zawyżał o 8–13 kPa przy stojącym silniku, potem wracał do normy. Możliwa wspólna masa albo 5 V.',
-      ...(S.on.length ? ['', 'Pomiary przy samym zapłonie:', ...S.on.slice(-4).map(line)] : [])].join('\n');
+      ...(S.on.length ? ['', 'Pomiary przy samym zapłonie:', ...S.on.slice(-6).map(line)] : []), ...(S.on.length || S.cap ? ['', 'Odczyt aplikacji (orientacyjny):', ...reading().map(x => '- ' + x)] : [])].join('\n');
   }
   function report(what) {
-    const L = ['== Wastegate: pomiary przy samym zapłonie ==', ...(S.on.length ? S.on.map(r => line(r) + ` · wysterowanie ${n(r.d, 0)}, rozrzut ${n(r.sp, 3)} V${r.raw ? ', surowo ' + Object.entries(r.raw).map(x => x.join('=')).join(' ') : ''}${r.no ? ` (${r.no})` : ''}`) : ['brak']),
+    const L = ['== Ocena (orientacyjna) ==', ...reading(), '', '== Wastegate: pomiary przy samym zapłonie ==', ...(S.on.length ? S.on.map(r => line(r) + ` · wysterowanie ${n(r.d, 0)}, rozrzut ${n(r.sp, 3)} V${r.raw ? ', surowo ' + Object.entries(r.raw).map(x => x.join('=')).join(' ') : ''}${r.no ? ` (${r.no})` : ''}`) : ['brak']),
       '', '== Tryb awaryjny (zadane 5 % przy puszczonym gazie) ==', ...(S.fb.length ? S.fb.map(f => `${new Date(f.at).toLocaleString('pl-PL')}: płyn ${n(f.ect, 0)} °C, ${n(f.v, 0)} km/h`) : ['nie wykryto']),
       '', 'Skala napięcia (5 V / 32768) i nazwy odczytów są założone. Jeden krok pomiaru to ok. 10 mV.', '', 'czas [s];obroty;prędkość;pedał;płyn;napięcie;wastegate %;zadane %;czujnik V;wyuczone V;wysterowanie',
       ...rows.map(r => r.map(x => x == null ? '' : String(typeof x === 'number' ? +x.toFixed(4) : x).replace('.', ',')).join(';'))];
@@ -108,25 +137,33 @@ function createNext(api) {
     if (c.connecting) return { t: 'Łączę z adapterem…', h: '<p>Może potrwać do 35 sekund. Sprawdzam każdy dozwolony port i zostawiam ten, który odpowie.</p>', b: '' };
     if (!c.on && c.fail && c.fail.kind === 'serial' && c.mac) return fixGuide();
     if (c.on && api.brand() !== 'vag') return { t: 'Ten plan dotyczy tylko Seata', h: '<p>Dla podłączonego auta użyj zakładek Diagnoza i Błędy.</p>', b: B('diag', 'Otwórz Diagnozę') };
-    if (c.on && !run && seg && !seg.rec) return { t: 'Nie uruchamiaj silnika przez minutę', h: `<p>Mierzę wastegate przy samym zapłonie i czekam na test P2563 w sterowniku.</p><p class="nx-prog">${api.avail('wgV') ? `Odczyty: ${Math.min(NEED, seg.V.length)} z ${NEED}` : refused ? 'Sterownik nie podaje napięcia czujnika. Czekam na sam test.' : 'Sprawdzam, czy sterownik podaje napięcie czujnika…'}</p>`, b: '' };
+    const k = coldOn().length, done = S.cap || S.on.some(x => x.no) && k > 0;
+    if (c.on && !run && seg && !seg.rec) return { t: !S.fixed && !done && k < KEYSN && (seg.ect ?? 0) <= COLD ? `Zimny pomiar ${k + 1} z ${KEYSN}: nie uruchamiaj silnika` : 'Nie uruchamiaj silnika przez minutę', h: `<p>Mierzę wastegate przy samym zapłonie i czekam na test P2563 w sterowniku.</p><p class="nx-prog">${api.avail('wgV') ? `Odczyty: ${Math.min(NEED, seg.V.length)} z ${NEED}` : refused ? 'Sterownik nie podaje napięcia czujnika. Czekam na sam test.' : 'Sprawdzam, czy sterownik podaje napięcie czujnika…'}</p>`, b: '' };
     if (S.fixed) {
       const after = S.on.filter(x => x.at > S.fixed && x.st != null && !(x.st & 0x40)), bad = after.filter(x => x.st & 1).length, fbs = S.fb.filter(x => x.at > S.fixed).length;
       return { i: 2, t: bad || fbs ? 'Błąd wrócił po naprawie' : after.length >= 5 ? 'Po naprawie jest dobrze' : 'Sprawdź, czy błąd nie wraca',
         h: bad || fbs ? `<p>P2563 nie przeszedł ${bad}×, tryb awaryjny ${fbs}×. Wróć do warsztatu z tą kartką i logami.</p>` : `<p>Przez kilka dni łącz adapter przed uruchomieniem silnika, włącz zapłon na minutę i jedź normalnie. Udane testy od naprawy: ${after.length} z 5.</p>`,
         b: (c.on ? '' : B('conn', 'Połącz', true)) + (bad || fbs ? B('copy', 'Kopiuj kartkę', true) : '') + B('unfix', 'Cofnij „naprawione”') };
     }
-    return { i: 1, t: 'Umów warsztat: kontrola wastegate', h: `<p>Więcej jazd testowych nic nie zmieni. Logi pokazują, kiedy P2563 wypada, ale nie rozróżnią mechaniki, czujnika i wiązki. Poproś o sprawdzenie w tej kolejności:</p>${ol(CHECK)}`,
-      b: B('copy', 'Kopiuj kartkę dla warsztatu', true) + B('fixed', 'Już naprawione') };
+    if (!done) {
+      if (c.on && run) return cap && !cap.end ? { t: 'Zostaw silnik na postoju', h: `<p>Nagrywam pierwsze 3 minuty po zimnym starcie. Bez gazu, na zewnątrz.</p><p class="nx-prog">${Math.min(180, Math.round((Date.now() - cap.at) / 1000))} ze 180 s</p>`, b: '' }
+        : { t: 'Zimny pomiar zrób przed uruchomieniem', h: '<p>Silnik już pracuje albo jest ciepły. Najlepiej jutro rano, po nocy na zewnątrz: najpierw sam zapłon, potem start.</p>', b: '' };
+      if (c.on && v.coolant != null && v.coolant > COLD) return { t: 'Silnik jest jeszcze ciepły', h: `<p>Płyn ma ${n(v.coolant, 0)} °C. Pomiar ma sens poniżej ${COLD} °C, najlepiej po nocy.</p>`, b: '' };
+      if (c.on && k >= KEYSN) return { t: 'Teraz uruchom silnik i czekaj 3 minuty', h: '<p>Na postoju, na zewnątrz, bez gazu. Nie zamykaj laptopa. Potem możesz jechać.</p>', b: '' };
+      if (c.on && k) return { t: `Gotowe ${k} z ${KEYSN}: wyłącz zapłon na 10 sekund`, h: '<p>Potem włącz go znowu, nadal bez uruchamiania silnika. Pomiar ruszy sam.</p>', b: '' };
+      return { t: 'Zmierz wastegate na zimnym silniku', h: `${ol(['Rano, po nocy, na zewnątrz. Adapter w gnieździe OBD.', '<b>Sam zapłon, bez uruchamiania silnika.</b>' + (c.mac ? ' Kliknij Połącz, na liście wybierz <b>cu.V-LINK</b>.' : ' Kliknij Połącz.'), `Pięć razy włącz i wyłącz zapłon. Aplikacja powie, kiedy.`, 'Na końcu uruchom silnik i zostaw go na 3 minuty na postoju.'])}<p class="muted small">Ok. 15 minut, 0 zł. Aplikacja tylko czyta, niczego nie zmienia w aucie.</p>`,
+        b: c.on ? '' : c.serial ? B('conn', 'Połącz', true) : B('bridge', 'Inne urządzenie', true) };
+    }
+    const R = `<ul class="nx-ol">${reading().map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    if (!S.insp) return { t: 'Obejrzyj wtyczkę i cięgno wastegate', h: `${R}${ol(['Silnik zimny po nocy, <b>zapłon wyłączony, kluczyk schowany</b>. Zdejmij tylko osłonę silnika.', 'Wtyczka siłownika przy turbinie: olej, wilgoć, zielony nalot, cofnięty pin, luźna blokada. Obejrzyj też przewody przy gorących częściach.', 'Delikatnie poruszaj cięgnem na obu końcach. Wyraźne stuknięcie albo widoczny luz jest nieprawidłowy. Nagraj film.', 'Nie odkręcaj nakrętki na cięgnie, nie ruszaj klapy siłą i niczego nie psikaj. Jeśli nie sięgasz bezpiecznie, pomiń.'])}`, b: B('insp', 'Obejrzane', true) + B('again', 'Powtórz zimny pomiar') };
+    return { t: 'Jedna sesja z VCDS lub ODIS', h: `${R}<p>Wypożycz, kup albo zapłać za odczyt. Najpierw zapisać wszystko, dopiero potem cokolwiek zmieniać. Adaptacja tylko po sprawdzeniu wtyczki i luzów, bo może wyuczyć zły punkt.</p>${ol(CHECK)}`,
+      b: B('copy', 'Kopiuj kartkę', true) + B('fixed', 'Już naprawione') + B('again', 'Powtórz zimny pomiar') };
   }
   const set = (id, html) => { const h = $(id); if (h && h.dataset.h !== html) { h.innerHTML = html; h.dataset.h = html; } };
   function ui() {
     if (!api.visible() || !$('#nxNow')) return;
     const s = step(), c = api.conn(), v = c.on ? api.vals() : {}, p = c.on ? api.p2() : null, r = last(), vag = !c.on || api.brand() === 'vag';
     set('#nxNow', `<h2>${s.t}</h2>${s.h}${s.b ? `<div class="actions">${s.b}</div>` : ''}`);
-    /* Przed wizytą: jeden pomiar, bez jazdy. */
-    const pre = $('#nxPre'); pre.hidden = !vag || !!S.fixed || c.connecting || c.on && seg && !seg.rec || !c.on && !!c.fail && c.mac;
-    if (!pre.hidden) set('#nxPreIn', r && Date.now() - r.at < 6048e5 ? `<p>Pomiar z ${dt(r.at)} jest już na kartce. ${r.st != null && r.st & 0x40 ? 'Sterownik nie wykonał wtedy testu, więc możesz go powtórzyć.' : ''}</p>`
-      : `<p>Nieobowiązkowe, bez jazdy. Adapter w gnieździe, <b>sam zapłon, silnik wyłączony</b>.${c.on ? '' : c.serial ? c.mac ? ' Na liście portów wybierz <b>cu.V-LINK</b>.' : '' : c.mac ? ' Otwórz stronę w Chrome lub Edge.' : ' Ta przeglądarka nie obsługuje portu adaptera, użyj drugiego urządzenia.'}</p>${c.on ? '<p class="muted small">Wyłącz zapłon na 10 s i włącz go ponownie, a pomiar ruszy sam.</p>' : `<div class="actions">${c.serial ? B('conn', 'Połącz i zmierz') : B('bridge', 'Inne urządzenie')}</div>`}`);
     const m = (l, x, u) => `<div class="mini"><span>${l}</span><b>${x}</b><small>${u}</small></div>`;
     const live = $('#nxLive'); live.hidden = !c.on || !vag;
     if (!live.hidden) set('#nxLive', m('P2563', !p ? '—' : p.st & 0x40 ? 'czeka' : p.st & 1 ? 'błąd' : 'OK', !p ? '' : p.st & 0x40 ? 'na test' : p.st & 1 ? '' : p.st & 8 ? 'zapisany' : '') + m('Tryb awaryjny', fb ? 'TAK' : 'nie', '') + m('Wastegate / zadane', `${n(v.wgU, 0)} / ${n(v.wgUsp, 0)}`, '%') + m('Czujnik wastegate', n(v.wgV, 3), 'V') + m('Napięcie', n(v.ecuV, 2), 'V') + m('Płyn', n(v.coolant, 0), '°C'));
@@ -138,14 +175,15 @@ function createNext(api) {
     const h = $('#nextPanel'); if (!h) return;
     h.innerHTML = `
       <div class="card nx-now" id="nxNow" aria-live="polite"></div>
-      <div class="card" id="nxPre" hidden><div class="card-h"><h3>Przed wizytą: pomiar, 1 minuta</h3></div><div id="nxPreIn"></div></div>
       <div class="minis" id="nxLive" hidden></div>
       <div class="card" id="nxRes" hidden><div class="card-h"><h3>Zmierzone przy zapłonie</h3><span class="n"><button type="button" class="linkbtn" data-nx="reset">Wyczyść</button></span></div>
         <div class="nx-tw"><table class="freeze"><thead><tr><th>Kiedy</th><th>Test P2563</th><th>Napięcie</th><th>Płyn</th><th>Czujnik</th><th>Kroki od wyuczonej</th></tr></thead><tbody id="nxRows"></tbody></table></div><p class="small muted" id="nxFb" style="margin:0"></p></div>
       <details class="card nx-why"><summary>Skąd ten wniosek</summary>
         <ul>
+          <li>Najbardziej prawdopodobne: siłownik lub jego czujnik ok. 40 %, cięgno lub klapa ok. 33 %, wiązka lub 5 V ok. 16 %. To oceny, nie pomiary, i za słabe, żeby kupować części.</li>
+          <li>Procent na ekranie ucina się na 100, a surowego napięcia czujnika nikt jeszcze nie odczytał. Dlatego od niego zaczynamy.</li>
           <li>Błąd wypada przy włączeniu zapłonu, przy gaszeniu i kilka sekund po otwarciu wastegate pod obciążeniem. Przyczyna nie jest ustalona.</li>
-          <li>Wypadał przy płynie 1, 10, ok. 50 i ponad 90 °C, więc porównanie zimny–ciepły niczego nie rozstrzygnie.</li>
+          <li>Wypadał przy płynie 1, 10, ok. 50 i ponad 90 °C, więc sama temperatura go nie tłumaczy.</li>
           <li>Napięcie samo go nie tłumaczy: przy 11,7 V raz wypadł, a raz nie. W jeździe wypadał przy sprawnym ładowaniu.</li>
           <li>19.12 po starcie wastegate stał na 100 % przez ok. 47 s, choć zadane było 45–84 %. To może być usterka albo normalny tryb zimnego startu.</li>
           <li>Zapis błędu z 21.10 różni się od wyuczonej wartości o jeden krok pomiaru. To nie dowodzi przesunięcia.</li>
@@ -156,9 +194,9 @@ function createNext(api) {
   document.addEventListener('click', ev => {
     const b = ev.target.closest && ev.target.closest('#nextPanel [data-nx]'); if (!b) return; const k = b.dataset.nx;
     if (k === 'conn') api.connect(false); else if (k === 'pick') api.connect(true); else if (k === 'bridge') api.bridgeDialog(); else if (k === 'diag') api.showTab('diag');
-    else if (k === 'fixed') { S.fixed = Date.now(); save(); ui(); } else if (k === 'unfix') { S.fixed = null; save(); ui(); }
-    else if (k === 'reset') { S.on = []; S.fb = []; save(); ui(); }
-    else if (k === 'copy') navigator.clipboard.writeText(sheet()).then(() => { b.textContent = 'Skopiowano'; setTimeout(() => { b.textContent = 'Kopiuj kartkę dla warsztatu'; }, 1800); }, () => { b.textContent = 'Nie udało się skopiować'; });
+    else if (k === 'fixed') { S.fixed = Date.now(); save(); ui(); } else if (k === 'insp') { S.insp = Date.now(); save(); ui(); } else if (k === 'again') { S.cap = null; S.insp = null; S.on = []; cap = null; save(); ui(); } else if (k === 'unfix') { S.fixed = null; save(); ui(); }
+    else if (k === 'reset') { S.on = []; S.fb = []; S.cap = null; S.insp = null; cap = null; save(); ui(); }
+    else if (k === 'copy') navigator.clipboard.writeText(sheet()).then(() => { b.textContent = 'Skopiowano'; setTimeout(() => { b.textContent = 'Kopiuj kartkę'; }, 1800); }, () => { b.textContent = 'Nie udało się skopiować'; });
   });
   return { render, ui, sample, keysFor, fallback: () => fb, onTab: () => ui() };
 }
