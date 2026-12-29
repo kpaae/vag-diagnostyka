@@ -390,7 +390,7 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
       <span class="mark">VAG</span>
       <div>
         <h1>Diagnostyka</h1>
-        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-29 02:24 UTC</p>
+        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-29 11:24 UTC</p>
       </div>
     </div>
     <div class="conn">
@@ -559,7 +559,7 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
 </main>
 
 <script>
-const APP_VERSION = '2026-12-29 02:24 UTC';
+const APP_VERSION = '2026-12-29 11:24 UTC';
 /* ===== VAG Diagnostyka – rdzeń: ELM327 / OBD-II / UDS / symulator ===== */
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -4182,6 +4182,7 @@ function createNext(api) {
   const KEYS = ['rpm', 'speed', 'pedal', 'coolant', 'ecuV', 'wgU', 'wgUsp', 'wgV', 'wgVl', 'wgDuty'];
   const NEED = 8, COLD = 40, KEYSN = 5, CAP = 180000, STEP = 64 * 5 / 32768;                         // jeden krok przetwornika: 0x40
   const med = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
+  const pct = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(q * b.length))]; };
   const n = (v, d = 1) => v == null || !isFinite(v) ? '—' : api.fmtNum(v, d);
   const blank = () => ({ v: 2, vin: null, on: [], fb: [], fixed: null, cap: null, insp: null });
   let S = blank();
@@ -4252,7 +4253,7 @@ function createNext(api) {
     if (!full) cap = null;
   }
   function keep(g) {
-    const first = !g.rec, r = { id: g.id, at: g.at, ect: g.ect, u: med(g.u), v: med(g.V), l: med(g.L), d: med(g.D), sp: g.V.length ? Math.max(...g.V) - Math.min(...g.V) : null, raw: g.raw, st: g.st ?? null, no: refused || '' };
+    const first = !g.rec, r = { id: g.id, at: g.at, ect: g.ect, u: med(g.u), v: med(g.V), l: med(g.L), d: med(g.D), sp: g.V.length ? pct(g.V, .9) - pct(g.V, .1) : null, raw: g.raw, st: g.st ?? null, no: refused || '' };
     const ch = g.rec && g.rec.st !== r.st; g.rec = r;
     const i = S.on.findIndex(x => x.id === g.id); if (i >= 0) S.on[i] = r; else S.on = [...S.on, r].slice(-12);
     if (first || ch) { save(); report('pomiar przy zapłonie'); }
@@ -4263,7 +4264,7 @@ function createNext(api) {
   const res = r => r.st == null ? 'nie odczytano' : r.st & 0x40 ? 'test się nie wykonał' : r.st & 1 ? 'nie przeszedł' : 'przeszedł';
   const steps = r => r.v == null || r.l == null ? null : Math.round((r.v - r.l) / STEP);
   const dt = t => new Date(t).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const CHECK = ['Cięgno i klapa wastegate: luz, zużycie, czy chodzą lekko na zimno i na ciepło.',
+  const CHECK = ['Cięgno i przegub klapy wastegate: czy chodzą lekko, luz, rdza (biuletyn VW 21-25-01 / 2077251).',
     'Wtyczka i przewody siłownika doładowania V465: styki, zasilanie 5 V, masa.',
     'VCDS lub ODIS: położenie IDE00396 względem granic IDE03934 i IDE03935.',
     'Akumulator pod obciążeniem (przy samym zapłonie było 11,7–12,1 V).',
@@ -4275,9 +4276,9 @@ function createNext(api) {
     const L = coldOn().length ? coldOn() : S.on.filter(r => r.v != null), W = L.filter(r => r.v != null), out = [];
     if (!W.length) out.push(refused || S.on.some(r => r.no) ? 'Sterownik nie podał napięcia czujnika, więc odczyta je dopiero VCDS (IDE00396 i IDE03934).' : 'Brak napięcia czujnika w pomiarach.');
     else {
-      const st = W.map(steps).filter(x => x != null), sp = Math.max(...W.map(r => r.sp || 0)) / STEP, lo = Math.min(...st), hi = Math.max(...st);
-      if (st.length) out.push(`Różnica od wyuczonej: ${lo === hi ? lo : `${lo} do ${hi}`} kroków. ${Math.max(Math.abs(lo), Math.abs(hi)) > 10 ? 'To dużo: przesunął się ogranicznik albo rozjechał czujnik. Z odczytu nie da się ich odróżnić.' : 'To mało, ale nie wyklucza usterki okresowej.'}`);
-      if (sp > 3 || hi - lo > 5) out.push('Napięcie skacze lub zmienia się między włączeniami, choć nic się nie rusza. Najpierw podejrzane są wtyczka, wiązka i czujnik.');
+      const mv = W.filter(r => r.l != null).map(r => Math.round((r.v - r.l) * 1000)), lo = Math.min(...mv), hi = Math.max(...mv), sp = Math.max(...W.slice(0, -1).map(r => r.sp || 0), 0);
+      if (mv.length) out.push(`Czujnik pokazuje ${lo === hi ? lo : `${lo} do ${hi}`} mV ${lo >= 0 ? 'ponad wyuczoną pozycję zamkniętą' : 'względem wyuczonej pozycji zamkniętej'}. 29.12 było 43–53 mV na zimno i prawie zero na gorąco. Dopuszczalnej granicy nie znam.`);
+      if (sp > 0.03 || hi - lo > 40) out.push('Odczyt zmienia się między pomiarami, choć siłownik stoi. Sprawdź najpierw wtyczkę i wiązkę.');
     }
     const T = L.filter(r => r.st != null && !(r.st & 0x40)); if (T.length) out.push(`P2563 nie przeszedł w ${T.filter(r => r.st & 1).length} z ${T.length} testów.`);
     if (S.cap) out.push(S.cap.fz >= 5 ? `Po starcie położenie stało ${S.cap.fz} s mimo innej wartości zadanej${S.cap.d ? `, wysterowanie silnika w tym czasie: ${n(S.cap.d[0], 0)} do ${n(S.cap.d[1], 0)}` : ''}. ${S.cap.d ? 'Duże wysterowanie wskazuje na opór lub silnik siłownika, bliskie zera na sterownik, który przestał nim sterować.' : ''}` : 'Po starcie położenie nie zamarło na dłużej niż 5 s.');
@@ -4285,7 +4286,7 @@ function createNext(api) {
   }
   function sheet() {
     return ['SEAT Ibiza Cupra 2016, 1.8 TFSI (Simos18), elektryczny wastegate', 'Błąd: P2563 (VAG 14846), czujnik położenia siłownika doładowania. EPC po 1–3 min jazdy, spadek mocy.', '',
-      'Kiedy wypada: przy włączeniu zapłonu, przy gaszeniu silnika i kilka sekund po otwarciu wastegate pod obciążeniem. Na zimno i na ciepło.', 'Licznik błędu: 77 (24.11), 104 (30.11), 167 (19.12).', '',
+      'Kiedy wypada: przy włączeniu zapłonu, przy gaszeniu silnika i kilka sekund po otwarciu wastegate pod obciążeniem. Na zimno i na ciepło.', 'Licznik błędu: 77 (24.11), 104 (30.11), 167 (19.12), 202 (29.12).', '',
       'Proszę sprawdzić po kolei:', ...CHECK.map((x, i) => `${i + 1}. ${x}`), '',
       'Dodatkowo: 29–30.11 był też P0236. Czujnik przed przepustnicą chwilami zawyżał o 8–13 kPa przy stojącym silniku, potem wracał do normy. Możliwa wspólna masa albo 5 V.',
       ...(S.on.length ? ['', 'Pomiary przy samym zapłonie:', ...S.on.slice(-6).map(line)] : []), ...(S.on.length || S.cap ? ['', 'Odczyt aplikacji (orientacyjny):', ...reading().map(x => '- ' + x)] : [])].join('\n');
@@ -4330,8 +4331,10 @@ function createNext(api) {
         b: c.on ? '' : c.serial ? B('conn', 'Połącz', true) : B('bridge', 'Inne urządzenie', true) };
     }
     const R = `<ul class="nx-ol">${reading().map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
-    if (!S.insp) return { t: 'Obejrzyj wtyczkę i cięgno wastegate', h: `${R}${ol(['Silnik zimny po nocy, <b>zapłon wyłączony, kluczyk schowany</b>. Zdejmij tylko osłonę silnika.', 'Wtyczka siłownika przy turbinie: olej, wilgoć, zielony nalot, cofnięty pin, luźna blokada. Obejrzyj też przewody przy gorących częściach.', 'Delikatnie poruszaj cięgnem na obu końcach. Wyraźne stuknięcie albo widoczny luz jest nieprawidłowy. Nagraj film.', 'Nie odkręcaj nakrętki na cięgnie, nie ruszaj klapy siłą i niczego nie psikaj. Jeśli nie sięgasz bezpiecznie, pomiń.'])}`, b: B('insp', 'Obejrzane', true) + B('again', 'Powtórz zimny pomiar') };
-    return { t: 'Jedna sesja z VCDS lub ODIS', h: `${R}<p>Wypożycz, kup albo zapłać za odczyt. Najpierw zapisać wszystko, dopiero potem cokolwiek zmieniać. Adaptacja tylko po sprawdzeniu wtyczki i luzów, bo może wyuczyć zły punkt.</p>${ol(CHECK)}`,
+    if (!S.insp) return { t: 'Sprawdź, czy cięgno wastegate chodzi lekko', h: `${R}<p>VW ma biuletyn 21-25-01 na ten sam błąd (P2563 z kodem 14846): zapieczony przegub cięgna. Wymienia auta z USA, bez Seata, ale test jest ten sam.</p>${ol(['Silnik zimny po nocy, <b>zapłon wyłączony od co najmniej 10 minut</b>, kluczyk schowany.', 'Zdejmij osłonę silnika. Znajdź przy turbinie siłownik z wtyczką i krótkie cięgno do ramienia klapy. Zrób zdjęcie, zanim czegoś dotkniesz.', 'Chwyć cięgno przy ramieniu klapy i lekko obróć je wokół osi oraz poruszaj na boki. Przegub powinien ruszać się lekko, z minimalnym luzem.', 'Obejrzyj przegub (rdza), wtyczkę (olej, zielony nalot, cofnięty pin) i przewody.', 'Nie odkręcaj nakrętki na cięgnie i nie wyginaj go. Jeśli nie sięgasz bezpiecznie, zleć to.'])}<p><a href="https://www.youtube.com/watch?v=0UivUd0fMkI" target="_blank" rel="noopener">Film po polsku: luz cięgna przy elektrycznym siłowniku (1.5 TSI)</a></p>`,
+      b: B('insOk', 'Chodzi lekko') + B('insTight', 'Stawia opór') + B('insLoose', 'Ma wyraźny luz') + B('insNo', 'Nie sięgam') };
+    const IN = { insOk: 'Cięgno chodzi lekko, więc biuletyn o zapieczeniu raczej nie pasuje. Zostają siłownik z czujnikiem, ustawienie cięgna i wiązka.', insTight: 'Cięgno stawia opór: pasuje do biuletynu VW 21-25-01. Przegub trzeba rozruszać, nasmarować pastą wysokotemperaturową i zrobić adaptację.', insLoose: 'Wyraźny luz: zużyty przegub lub oś klapy. Pytaj o zestaw naprawczy, nie o samą adaptację.', insNo: 'Cięgna nie dało się sprawdzić, więc niech warsztat zacznie od niego.' }[S.insR] || '';
+    return { t: 'Jedna sesja z VCDS lub ODIS', h: `${IN ? `<p><b>${IN}</b></p>` : ''}${R}<p>Wypożycz, kup albo zapłać za odczyt. Najpierw zapisać wszystko, dopiero potem cokolwiek zmieniać. Adaptacja tylko po sprawdzeniu wtyczki i luzów, bo może wyuczyć zły punkt.</p>${ol(CHECK)}`,
       b: B('copy', 'Kopiuj kartkę', true) + B('fixed', 'Już naprawione') + B('again', 'Powtórz zimny pomiar') };
   }
   const set = (id, html) => { const h = $(id); if (h && h.dataset.h !== html) { h.innerHTML = html; h.dataset.h = html; } };
@@ -4356,7 +4359,7 @@ function createNext(api) {
       <details class="card nx-why"><summary>Skąd ten wniosek</summary>
         <ul>
           <li>Najbardziej prawdopodobne: siłownik lub jego czujnik ok. 40 %, cięgno lub klapa ok. 33 %, wiązka lub 5 V ok. 16 %. To oceny, nie pomiary, i za słabe, żeby kupować części.</li>
-          <li>Procent na ekranie ucina się na 100, a surowego napięcia czujnika nikt jeszcze nie odczytał. Dlatego od niego zaczynamy.</li>
+          <li>Procent na ekranie ucina się na 100, a surowe napięcie czujnika sięga wyżej. 29.12: zamknięty 4,52–4,57 V na zimno i ok. 4,46 V na gorąco, wyuczone 4,48 V.</li>
           <li>Błąd wypada przy włączeniu zapłonu, przy gaszeniu i kilka sekund po otwarciu wastegate pod obciążeniem. Przyczyna nie jest ustalona.</li>
           <li>Wypadał przy płynie 1, 10, ok. 50 i ponad 90 °C, więc sama temperatura go nie tłumaczy.</li>
           <li>Napięcie samo go nie tłumaczy: przy 11,7 V raz wypadł, a raz nie. W jeździe wypadał przy sprawnym ładowaniu.</li>
@@ -4369,7 +4372,7 @@ function createNext(api) {
   document.addEventListener('click', ev => {
     const b = ev.target.closest && ev.target.closest('#nextPanel [data-nx]'); if (!b) return; const k = b.dataset.nx;
     if (k === 'conn') api.connect(false); else if (k === 'pick') api.connect(true); else if (k === 'bridge') api.bridgeDialog(); else if (k === 'diag') api.showTab('diag');
-    else if (k === 'fixed') { S.fixed = Date.now(); save(); ui(); } else if (k === 'insp') { S.insp = Date.now(); save(); ui(); } else if (k === 'again') { S.cap = null; S.insp = null; S.on = []; cap = null; save(); ui(); } else if (k === 'unfix') { S.fixed = null; save(); ui(); }
+    else if (k === 'fixed') { S.fixed = Date.now(); save(); ui(); } else if (/^ins/.test(k)) { S.insp = Date.now(); S.insR = k; save(); ui(); } else if (k === 'again') { S.cap = null; S.insp = null; S.on = []; cap = null; save(); ui(); } else if (k === 'unfix') { S.fixed = null; save(); ui(); }
     else if (k === 'reset') { S.on = []; S.fb = []; S.cap = null; S.insp = null; cap = null; save(); ui(); }
     else if (k === 'copy') navigator.clipboard.writeText(sheet()).then(() => { b.textContent = 'Skopiowano'; setTimeout(() => { b.textContent = 'Kopiuj kartkę'; }, 1800); }, () => { b.textContent = 'Nie udało się skopiować'; });
   });
