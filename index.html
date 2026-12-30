@@ -397,6 +397,25 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
 /* łączenie samoczynne: inne połączenia dopiero po nieudanej próbie */
 body[data-platform=mac][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), body[data-platform=mac][data-auto=on] :is(#btnBle, #btnSerial, #btnBridge), body[data-platform=mac][data-auto=noperm] :is(#btnBle, #btnBridge),
 body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), body[data-platform=win][data-auto=on] :is(#btnBle, #btnSerial, #btnBridge) { display: none; }
+
+/* ---------- Plan ---------- */
+.pl { padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+.pl h2 { margin: 0; display: flex; gap: 10px; align-items: baseline; font-size: clamp(19px, 2.6vw, 24px); line-height: 1.2; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.pl h2 i { font-style: normal; color: var(--accent); }
+.pl.ok h2::after { content: '✓'; color: var(--ok); }
+.pl h3 { margin: 0; font-size: 18px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.pl p { margin: 0; max-width: 66ch; font-size: 16px; line-height: 1.5; } .pl p.small { font-size: 13.5px; } .pl p.pl-v { font-size: 18px; font-weight: 600; } .pl p.pl-msg { color: var(--crit); }
+.pl > div:not(.actions), .pl-d[open] { display: flex; flex-direction: column; gap: 10px; }
+.pl-c { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-width: 72ch; }
+.pl-c label { display: flex; gap: 12px; padding: 8px 0; font-size: 16px; line-height: 1.45; cursor: pointer; }
+.pl-c input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; accent-color: var(--accent); }
+.pl-c input:checked + span { color: var(--muted); }
+.pl-g { background: var(--surface-2); border-radius: 10px; padding: 16px; }
+.pl-t { width: 100%; max-width: 620px; border-collapse: collapse; } .pl-t th { text-align: left; font: 500 13px var(--f-body); color: var(--muted); padding: 4px 8px 4px 0; }
+.pl-t td, .pl-t td:last-child { text-align: left; font-family: var(--f-body); font-size: 15px; padding: 6px 8px 6px 0; vertical-align: top; } .pl-t small { display: block; color: var(--muted); font-size: 12.5px; }
+.pl-t input { width: 84px; box-sizing: border-box; font: 500 17px var(--f-body); padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.pl-d summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 520px) { .pl { padding: 16px; } .pl-t input { width: 68px; } }
 </style>
 <div class="wrap">
   <header class="top">
@@ -404,7 +423,7 @@ body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), 
       <span class="mark">VAG</span>
       <div>
         <h1>Diagnostyka</h1>
-        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-30 19:32 UTC</p>
+        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-30 22:38 UTC</p>
       </div>
     </div>
     <div class="conn">
@@ -422,9 +441,10 @@ body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), 
 <div class="tabbar">
   <div class="wrap tabrow">
     <nav class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="next" aria-selected="true">Następny krok</button>
+      <button type="button" role="tab" data-tab="next" aria-selected="true">Plan</button>
       <button type="button" role="tab" data-tab="diag" aria-selected="false">Diagnoza</button>
       <button type="button" role="tab" data-tab="errors" aria-selected="false">Błędy<span id="errBadge" class="badge" hidden></span></button>
+      <button type="button" role="tab" class="adv" data-tab="tests" aria-selected="false">Testy</button>
       <button type="button" role="tab" class="adv" data-tab="batt" aria-selected="false">Start</button>
       <button type="button" role="tab" class="adv" data-tab="heat" aria-selected="false">Klima i temperatury</button>
       <button type="button" role="tab" class="adv" data-tab="live" aria-selected="false">Wszystkie dane</button>
@@ -438,7 +458,8 @@ body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), 
 </div>
 
 <main class="wrap">
-  <section id="tab-next" class="panel"><div id="nextPanel" class="pstack"></div></section>
+  <section id="tab-next" class="panel"><div id="planPanel" class="pstack"></div></section>
+  <section id="tab-tests" class="panel" hidden><div id="nextPanel" class="pstack"></div></section>
   <section id="tab-diag" class="panel" hidden><div id="diagPanel" class="pstack"></div></section>
 
   <section id="tab-live" hidden>
@@ -573,7 +594,7 @@ body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), 
 </main>
 
 <script>
-const APP_VERSION = '2026-12-30 19:32 UTC';
+const APP_VERSION = '2026-12-30 22:38 UTC';
 /* ===== VAG Diagnostyka – rdzeń: ELM327 / OBD-II / UDS / symulator ===== */
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -4378,7 +4399,7 @@ function createNext(api) {
   const save = () => api.store.set('nextWg', JSON.stringify(S));
   let link = null, seg = null, miss = 0, segN = 0, wasOff = true, asked = 0, ext = false, refused = '', fbT = 0, okT = 0, fb = false, rows = [], t0 = 0, lastRow = 0, cap = null;
 
-  const keysFor = tab => tab === 'next' || (api.elm() && api.brand() === 'vag') ? KEYS : null;
+  const keysFor = tab => tab === 'next' || tab === 'tests' || (api.elm() && api.brand() === 'vag') ? KEYS : null;
 
   const heat = createHeat2({ ...api, connStep: () => { const c = api.conn(); return c.connecting || !c.on && c.mac && c.auto || c.fail && c.fail.kind === 'serial' && c.mac ? step() : null; } });
 
@@ -4567,13 +4588,180 @@ function createNext(api) {
     ui();
   }
   document.addEventListener('click', ev => {
-    const b = ev.target.closest && ev.target.closest('#nextPanel [data-nx]'); if (!b) return; const k = b.dataset.nx;
+    const b = ev.target.closest && ev.target.closest('#nextPanel [data-nx], #planPanel [data-nx]'); if (!b) return; const k = b.dataset.nx;
     if (k === 'conn') api.connect(false); else if (k === 'pick') api.connect(true); else if (k === 'bridge') api.bridgeDialog(); else if (k === 'diag') api.showTab('diag');
     else if (k === 'fixed') { S.fixed = Date.now(); save(); ui(); } else if (/^ins/.test(k)) { S.insp = Date.now(); S.insR = k; save(); ui(); } else if (k === 'again') { S.cap = null; S.insp = null; S.on = []; cap = null; save(); ui(); } else if (k === 'unfix') { S.fixed = null; save(); ui(); }
     else if (k === 'reset') { S.on = []; S.fb = []; S.cap = null; S.insp = null; cap = null; save(); ui(); }
     else if (k === 'copy') navigator.clipboard.writeText(sheet()).then(() => { b.textContent = 'Skopiowano'; setTimeout(() => { b.textContent = 'Kopiuj kartkę'; }, 1800); }, () => { b.textContent = 'Nie udało się skopiować'; });
   });
-  return { render, ui, sample, keysFor, fallback: () => fb, onTab: () => ui() };
+  /* Dla zakładki Plan: tylko sprawa połączenia. */
+  function connInfo() {
+    const c = api.conn(); if (c.on) return null;
+    if (c.connecting || c.auto === 'search' || c.mac && (c.auto || c.fail && c.fail.kind === 'serial')) return step();
+    return { t: 'Połącz adapter', h: '<p>Adapter w gnieździe OBD, zapłon włączony.</p>', b: c.serial ? B('conn', 'Połącz', true) : B('bridge', 'Inne urządzenie', true) };
+  }
+  const rod = k => { S.insp = Date.now(); S.insR = { ok: 'insOk', tight: 'insTight', loose: 'insLoose', no: 'insNo' }[k]; save(); };
+  return { render, ui, sample, connInfo, rod, keysFor, fallback: () => fb, onTab: () => ui() };
+}
+
+/* ===== Plan: pierwsza zakładka. Lista kroków dla właściciela, od góry do dołu =====
+   Klapa temperatury: numer odczytu 0x22 w module 08 nie jest znany, więc wybieramy go z danych. Porównujemy LO, HI kilkanaście sekund
+   po przestawieniu, HI po 3 min i HI z AC. Klapa dojeżdża w kilkanaście sekund, temperatura nawiewu rośnie minutami. Tylko odczyt. */
+function createPlan(api) {
+  const $ = s => document.querySelector(s);
+  const { esc } = api;
+  const WAIT = 180, SETTLE = 15, STAGE1 = [[0x2600, 0x27FF], [0x0100, 0x03FF], [0x1000, 0x10FF]], WIDE = [[0x0100, 0x2FFF]];
+  const n = (v, d = 0) => v == null || !isFinite(v) ? '—' : api.fmtNum(v, d);
+  const blank = () => ({ v: 1, id: Date.now(), chk: {}, rod: null, t: {}, L: null, E: null, H: null, X: null, ectH: null, ectX: null });
+  let S = blank();
+  try { const x = JSON.parse(api.store.get('plan', '')); if (x && x.v === 1) S = { ...blank(), ...x }; } catch (e) {}
+  const save = () => api.store.set('plan', JSON.stringify(S));
+  let job = null, msg = '', timer = null, repT = null, ask = false;
+
+  const ROD = [['ok', 'Chodzi lekko', 'Cięgno raczej w porządku. Zostają siłownik z czujnikiem i wiązka.'],
+    ['tight', 'Stawia opór', 'Pasuje do zapieczonego przegubu. Trzeba go rozruszać, nasmarować pastą wysokotemperaturową i zrobić adaptację. To zadanie dla warsztatu.'],
+    ['loose', 'Ma wyraźny luz', 'Zużyty przegub albo oś klapy. Pytaj w warsztacie o zestaw naprawczy, nie o samą adaptację.'],
+    ['no', 'Nie sięgam', 'Zleć warsztatowi sprawdzenie cięgna jako pierwszą czynność.']];
+  const ROWS = [['v', 'Środkowa kratka', '°C', '30.12 na max: bez AC 50, z AC 30'], ['h1', 'Wąż nagrzewnicy 1', '°C', 'pirometrem, przy grodzi'], ['h2', 'Wąż nagrzewnicy 2', '°C', '']];
+  const MENU = [['k11', 'Kanał 11: żądane (0 = ciepło)'], ['k25', 'Kanał 25: kraniec „ciepło”'], ['k26', 'Kanał 26: położenie klapy'], ['k27', 'Kanał 27: kraniec „zimno”']];
+
+  /* ---------- odczyty Climatronica ---------- */
+  const wait = async s => { job.until = Date.now() + s * 1000; while (Date.now() < job.until) { if (job.stop) throw { code: 'stop' }; if (!api.elm()) throw new Error('Połączenie zostało przerwane.'); await new Promise(r => setTimeout(r, 200)); } job.until = 0; };
+  async function snap() {
+    const resume = api.pause(), R = [];
+    try { for (let i = 0; i < 2; i++) { if (job.stop) throw { code: 'stop' }; const r = await api.climaRound(); if (!r) throw new Error('Połączenie zostało przerwane.'); R.push(r); } } finally { resume(); }
+    const m = R[1].m; if (!Object.keys(m).length) throw new Error('Climatronic przestał odpowiadać. Sprawdź, czy zapłon jest włączony.');
+    return { m, ect: R[1].ect };
+  }
+  async function run(what, f) {
+    if (job || !api.elm()) return; job = { what, stop: false, until: 0, txt: '' }; msg = ''; ui();
+    try { await f(); } catch (e) { msg = e && e.code === 'stop' ? 'Przerwano.' : e.message || String(e); }
+    job = null; save(); ui();
+  }
+  const scan = wide => run('scan', async () => {
+    job.txt = 'Szukam odczytów Climatronica…'; ui();
+    const r = await api.climaScan((did, k, tot, fc) => { job.txt = `Szukam odczytów Climatronica: ${Math.round(100 * k / tot)} %, znaleziono ${fc}`; tick(); }, wide ? WIDE : STAGE1);
+    if (!r) throw new Error('Adapter jest zajęty innym testem albo połączenie się zerwało.');
+    if (r.stopped) throw { code: 'stop' };
+    S.L = S.E = S.H = S.X = null; S.wide = !!wide;
+    msg = r.n ? '' : r.err ? `Climatronic nie odpowiada: ${r.err}` : 'Nie znalazłem odczytów w tym zakresie.';
+  });
+  const lo = () => run('lo', async () => { job.txt = 'Czytam położenie przy LO…'; ui(); await wait(SETTLE); S.L = await snap(); S.E = S.H = S.X = null; });
+  const hi = () => run('hi', async () => {
+    job.txt = 'Klapa się przestawia, zaraz pierwszy odczyt'; ui(); const t0 = Date.now(); await wait(SETTLE); S.E = await snap(); job.txt = 'Nawiew się nagrzewa'; ui();
+    await wait(Math.max(5, WAIT - (Date.now() - t0) / 1000)); job.txt = 'Czytam…'; ui(); S.H = await snap(); S.ectH = S.H.ect; S.X = null; later();
+  });
+  const ac = () => run('ac', async () => { job.txt = 'Czekam, aż AC zadziała'; ui(); await wait(WAIT); job.txt = 'Czytam…'; ui(); S.X = await snap(); S.ectX = S.X.ect; later(); });
+
+  /* ---------- ocena ---------- */
+  function series(m) { const o = {}; for (const d in m || {}) { const b = m[d], h = '0x' + (+d).toString(16).toUpperCase().padStart(4, '0'); if (b.length === 2) o[h] = [b[0] * 256 + b[1], 65535]; else b.forEach((x, k) => { o[b.length > 1 ? `${h} bajt ${k + 1}` : h] = [x, 255]; }); } return o; }
+  function flap() {
+    if (!S.L || !S.E || !S.H || !S.X) return null; const L = series(S.L.m), E = series(S.E.m), H = series(S.H.m), X = series(S.X.m), out = [];
+    for (const k in L) { if (!E[k] || !H[k] || !X[k]) continue; const l = L[k][0], h = H[k][0], d = h - l; if (Math.abs(d) < 5) continue;
+      const early = (E[k][0] - l) / d; out.push({ k, l, h, x: X[k][0], fast: Math.abs(1 - early) <= 0.08, pos: (X[k][0] - l) / d }); }
+    const fast = out.filter(r => r.fast); return { fast, moved: fast.filter(r => r.pos < 0.9), slow: out.filter(r => !r.fast) };
+  }
+  function verdict() {
+    const T = S.t, a = T.v0, b = T.v1, need = []; if (a == null) need.push('bez AC'); if (b == null) need.push('z AC');
+    if (need.length) return { t: `Brakuje temperatury kratki ${need.join(' i ')}`, h: '' };
+    if (a < 43 && b < 43 && a - b < 8) return { t: 'Grzeje słabo także bez AC', h: '<p>To nie wygląda na wpływ AC. Szukaj w przepływie płynu przez nagrzewnicę: powietrze, zator, moduł termostatu.</p>' };
+    if (a - b < 8) return { t: 'Ogrzewanie działa także z AC', h: '<p>Różnica jest mała. Temat można zamknąć, jeśli wynik się powtarza.</p>' };
+    const hose = ['h1', 'h2'].map(k => T[k + '0'] != null && T[k + '1'] != null ? T[k + '0'] - T[k + '1'] : null).filter(x => x != null), F = flap(), P = [];
+    let t = '';
+    if (hose.some(x => x >= 12)) { t = 'Po włączeniu AC stygnie wąż nagrzewnicy'; P.push('Szukaj w dopływie płynu: moduł termostatu, zawór albo pompa. Klapa schodzi na drugi plan.'); }
+    if (T.k110 != null && T.k111 != null && T.k111 - T.k110 >= 5) { t = t || 'Climatronic sam dodaje zimnego powietrza'; P.push('Kanał 11 rośnie po włączeniu AC, więc polecenie wychodzi ze sterowania: panel albo czujnik.'); }
+    else if (T.k260 != null && T.k261 != null && Math.abs(T.k261 - T.k260) >= 5) { t = t || 'Klapa odchodzi od ciepła'; P.push(T.k110 != null && T.k111 != null ? 'Kanał 26 się zmienia, a 11 nie: klapa albo silniczek V68 nie trzyma pozycji.' : 'Kanał 26 się zmienia. Uzupełnij kanał 11, żeby odróżnić sterowanie od silniczka.'); }
+    if (F && F.moved.length) { t = t || 'Klapa prawdopodobnie odchodzi od ciepła'; P.push(`Po włączeniu AC zmienił się odczyt, który zachowuje się jak położenie klapy: ${F.moved.slice(0, 3).map(r => `${r.k} (${n(100 * r.pos)} % drogi do ciepła)`).join(', ')}. Czy to polecenie, czy skutek, ustalę z logu.`); }
+    else if (F && F.fast.length) P.push(`${F.fast.length} odczytów reaguje na pokrętło jak klapa i żaden nie zmienił się po włączeniu AC. Jeśli jest wśród nich położenie klapy, stoi ona na ciepło.`);
+    else if (F) P.push('Żaden odczyt nie zachował się jak klapa. Użyj szerszego szukania albo ukrytego menu.');
+    if (hose.length && hose.every(x => x < 12)) P.push('Węże prawie się nie zmieniły, więc gorący płyn dopływa.');
+    else if (!hose.length) P.push('Brakuje temperatury węży z AC i bez. Bez niej nie wykluczę dopływu płynu.');
+    return { t: t || 'AC wyraźnie osłabia grzanie, przyczyna jeszcze nieznana', h: P.map(x => `<p>${x}</p>`).join('') + '<p class="small muted">Progi oceny są orientacyjne. Nie zamawiaj części na podstawie jednego pomiaru.</p>' };
+  }
+  const strip = h => h.replace(/<\/p>/g, '\n').replace(/<[^>]+>/g, '').trim();
+  function sheet() {
+    const T = S.t, r = ROD.find(x => x[0] === S.rod), c = k => `${n(T[k + '0'])} / ${n(T[k + '1'])}`;
+    return ['SEAT Ibiza Cupra 2016, 1.8 TFSI (Simos18), Climatronic 6P0907044B', '',
+      `OGRZEWANIE: na HI i max nawiewie, bez obiegu wewnętrznego. Bez AC / z AC: kratka ${c('v')} °C, węże ${c('h1')} i ${c('h2')} °C.`,
+      'Proszę porównać zadane i rzeczywiste położenie klapy temperatury V68 z AC i bez, potem zrobić ustawienie podstawowe klap w module 08.', '',
+      `WASTEGATE: P2563 wraca przy uruchamianiu i gaszeniu silnika. Cięgno sprawdzone ręką: ${r ? r[1].toLowerCase() : 'nie sprawdzono'}.`,
+      'Proszę najpierw sprawdzić, czy cięgno chodzi lekko, potem wtyczkę i przewody, a dopiero na końcu siłownik.'].join('\n');
+  }
+  function later() { clearTimeout(repT); repT = setTimeout(report, 4000); }
+  function report() {
+    const F = flap(), V = verdict(), hx = b => b ? b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join('') : '', D = [...new Set([S.L, S.E, S.H, S.X].flatMap(s => s ? Object.keys(s.m) : []))].sort((a, b) => a - b);
+    const L = ['== Wynik ==', V.t, strip(V.h), '', sheet(), '', '== Pomiary (bez AC; z AC) ==', ...[...ROWS.map(r => [r[0], r[1]]), ...MENU].map(([k, l]) => `${l};${n(S.t[k + '0'], 1)};${n(S.t[k + '1'], 1)}`), `Płyn silnika;${n(S.ectH)};${n(S.ectX)}`];
+    if (F) L.push('', '== Odczyty reagujące na LO/HI: LO; HI; HI z AC; część drogi do ciepła; rodzaj ==', ...[...F.fast, ...F.slow].map(r => `${r.k};${r.l};${r.h};${r.x};${r.pos.toFixed(2).replace('.', ',')};${r.fast ? 'szybki (klapa albo nastawa)' : 'wolny (temperatura)'}`));
+    if (D.length) L.push('', '== Climatronic surowo: DID; LO; HI po 15 s; HI po 3 min; HI z AC ==', ...D.map(d => [(+d).toString(16).toUpperCase().padStart(4, '0'), ...[S.L, S.E, S.H, S.X].map(s => hx(s && s.m[d]))].join(';')));
+    api.saveLog('test-plan', `Plan: ${V.t}`, L.join('\n'), { id: `${S.id}-plan`, quiet: true });
+  }
+
+  /* ---------- ekran ---------- */
+  const B = (k, l, main, dis) => `<button type="button" class="btn${main ? ' primary' : ''}" data-pl="${k}"${dis ? ' disabled' : ''}>${l}</button>`;
+  const C = (k, l) => `<li><label><input type="checkbox" data-plc="${k}"${S.chk[k] ? ' checked' : ''}><span>${l}</span></label></li>`;
+  const I = (k, l) => `<input type="number" inputmode="decimal" step="any" data-plt="${k}" value="${S.t[k] ?? ''}" aria-label="${esc(l)}">`;
+  const tbl = R => `<table class="pl-t"><thead><tr><th>Pomiar</th><th>Bez AC</th><th>Z AC</th></tr></thead><tbody>${R.map(([k, l, u, h]) => `<tr><td>${l}${u ? ` [${u}]` : ''}${h ? `<small>${h}</small>` : ''}</td><td>${I(k + '0', l + ', bez AC')}</td><td>${I(k + '1', l + ', z AC')}</td></tr>`).join('')}</tbody></table>`;
+  const set = (id, html) => { const h = $(id); if (h && h.dataset.h !== html) { h.innerHTML = html; h.dataset.h = html; } };
+  const left = () => { const s = Math.max(0, Math.ceil((job.until - Date.now()) / 1000)); return job.until ? ` · jeszcze ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : ''; };
+  function tick() { const e = $('#plTm'); if (e && job) e.textContent = job.txt + left(); }
+  function guide() {
+    if (job) return `<p class="nx-prog" id="plTm">${esc(job.txt)}</p>${job.what === 'scan' ? '<p class="small muted">Trwa kilka minut, tylko raz. Silnik może pracować na postoju.</p>' : job.what === 'hi' ? '<p>Zostaw HI i AC wyłączone. Pod koniec zmierz kratkę i węże.</p>' : job.what === 'ac' ? '<p>Zostaw HI i AC włączone. Pod koniec zmierz kratkę i węże.</p>' : ''}<div class="actions">${B('stop', 'Przerwij')}</div>`;
+    const m = msg ? `<p class="pl-msg">${esc(msg)}</p>` : '', c = api.connInfo();
+    if (c) return `${m}<h3>${c.t}</h3>${c.h}${c.b ? `<div class="actions">${c.b}</div>` : ''}`;
+    if (api.brand() !== 'vag') return '<p>Ten pomiar działa tylko w Seacie.</p>';
+    const f = api.clima.found.filter(x => x.b.length <= 8).length;
+    if (!f) return `${m}<h3>Najpierw znajdź odczyty Climatronica</h3><p>Aplikacja sprawdzi, co moduł klimatyzacji podaje. Niczego nie przestawia.</p><div class="actions">${B('scan', 'Znajdź odczyty', true)}${msg ? B('wide', 'Szukaj szerzej (ok. 20 min)') : ''}</div>`;
+    if (!S.L) return `${m}<h3>Ustaw LO</h3><p>Nawiew na max, AC wyłączone, obieg wewnętrzny wyłączony, pokrętło temperatury na <b>LO</b>.</p><div class="actions">${B('lo', 'Ustawiłem LO', true)}</div>`;
+    if (!S.H) return `${m}<h3>Ustaw HI</h3><p>Zmień tylko temperaturę na <b>HI</b> i od razu kliknij.</p><div class="actions">${B('hi', 'Ustawiłem HI', true)}${B('again', 'Od początku')}</div>`;
+    if (!S.X) return `${m}<h3>Włącz AC</h3><p>Najpierw wpisz pomiary <b>bez AC</b> w tabelę niżej. Potem włącz AC, resztę zostaw i kliknij.</p><div class="actions">${B('ac', 'Włączyłem AC', true)}${B('again', 'Od początku')}</div>`;
+    const F = flap(); return `${m}<h3>Odczyty zebrane</h3><p>Wpisz pomiary <b>z AC</b> w tabelę. Wynik jest w kroku 3.</p><div class="actions">${B('again', 'Powtórz pomiar')}${F && !F.fast.length && !S.wide ? B('wide', 'Szukaj szerzej (ok. 20 min)') : ''}</div>`;
+  }
+  function ui() {
+    if (!$('#planPanel') || !api.visible()) return;
+    set('#plRod', S.rod ? `<p><b>${ROD.find(r => r[0] === S.rod)[1]}.</b> ${ROD.find(r => r[0] === S.rod)[2]}</p><div class="actions">${B('rod:', 'Zmień wynik')}</div>` : `<p><b>Co czujesz?</b></p><div class="actions">${ROD.map(r => B('rod:' + r[0], r[1])).join('')}</div>`);
+    if (job && $('#plTm')) tick(); else set('#plGuide', guide());
+    const V = verdict(); set('#plRes', `<p class="pl-v">${V.t}</p>${V.h}`);
+    $('#plS1').classList.toggle('ok', !!S.rod); $('#plS2').classList.toggle('ok', S.t.v0 != null && S.t.v1 != null);
+    if (job && !timer) timer = setInterval(() => { if (!job) { clearInterval(timer); timer = null; } else tick(); }, 500);
+  }
+  function render() {
+    const h = $('#planPanel'); if (!h) return;
+    h.innerHTML = `
+      <section class="card pl" id="plS1"><h2><i>1</i>Rano, zimny silnik: cięgno wastegate</h2>
+        <p>Po nocy, przed pierwszym uruchomieniem. Zapłon wyłączony od co najmniej 10 minut, kluczyk schowany. Ok. 15 minut, bez adaptera.</p>
+        <ul class="pl-c">${C('a', 'Sprawdź poziom płynu chłodniczego: między MIN i MAX. Korek odkręcaj tylko na zimnym silniku.')}${C('b', 'Zdejmij osłonę silnika. Znajdź przy turbinie siłownik z wtyczką i krótkie cięgno. Zrób zdjęcie.')}${C('c', 'Chwyć cięgno przy ramieniu klapy, lekko obróć wokół osi i porusz na boki. Niczego nie wyginaj i nie odkręcaj nakrętki.')}${C('d', 'Obejrzyj przegub (rdza), wtyczkę (olej, zielony nalot, cofnięty pin) i przewody.')}</ul>
+        <div id="plRod"></div></section>
+      <section class="card pl" id="plS2"><h2><i>2</i>Ciepły silnik: ogrzewanie bez AC i z AC</h2>
+        <p>Po 15–20 minutach jazdy. Postój na zewnątrz, nie w garażu, silnik pracuje, hamulec ręczny zaciągnięty. Uważaj na wentylator, paski i gorące części.</p>
+        <div class="pl-g" id="plGuide" aria-live="polite"></div>
+        ${tbl(ROWS)}
+        <details class="pl-d"><summary>Ukryte menu Climatronica, gdy aplikacja nie znajdzie klapy</summary>
+          <p>Na HI i max nawiewie wciśnij naraz <b>nawiew na nogi + nawiew na środek + AC</b>. Kanały zmieniasz przyciskami temperatury. Wychodzisz, wyłączając zapłon. Po wejściu sprawdź diodę AC, bo skrót może ją przełączyć. Nie w każdym aucie działa.</p>${tbl(MENU)}</details></section>
+      <section class="card pl" id="plS3"><h2><i>3</i>Wynik</h2><div id="plRes" aria-live="polite"></div>
+        <div class="actions">${B('copy', 'Kopiuj kartkę dla warsztatu')}${B('reset', 'Zacznij plan od nowa')}</div></section>
+      <section class="card pl"><h2>Pamiętaj</h2><ul class="nx-ol">
+        <li><b>Zapali się EPC:</b> zatrzymaj się bezpiecznie i zeskanuj błędy, zanim zgasisz silnik.</li>
+        <li><b>Miga kontrolka silnika, silnik mocno szarpie albo nie reaguje na gaz:</b> przerwij jazdę.</li>
+        <li><b>Nie wymieniaj na próbę</b> termostatu, nagrzewnicy, pompy ani siłownika turbo. Nie kasuj błędów przed krokiem 1.</li>
+        <li><b>Do szybkiego grzania</b> wyłączaj AC. Włączaj je, gdy parują szyby.</li></ul></section>`;
+    ui();
+  }
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest && ev.target.closest('#planPanel [data-pl]'); if (!b) return; const k = b.dataset.pl;
+    if (k !== 'reset' && ask) { ask = false; const r = $('[data-pl=reset]'); if (r) r.textContent = 'Zacznij plan od nowa'; }
+    if (k === 'scan') scan(false); else if (k === 'wide') scan(true); else if (k === 'lo') lo(); else if (k === 'hi') hi(); else if (k === 'ac') ac();
+    else if (k === 'stop') { if (job) { job.stop = true; if (job.what === 'scan') api.clima.stopReq = true; } }
+    else if (k === 'again') { S.L = S.E = S.H = S.X = null; msg = ''; save(); ui(); }
+    else if (k.startsWith('rod:')) { S.rod = k.slice(4) || null; save(); if (S.rod) { api.rod(S.rod); later(); } ui(); }
+    else if (k === 'copy') navigator.clipboard.writeText(sheet()).then(() => { b.textContent = 'Skopiowano'; }, () => { b.textContent = 'Nie udało się skopiować'; }).then(() => setTimeout(() => { b.textContent = 'Kopiuj kartkę dla warsztatu'; }, 1800));
+    else if (k === 'reset') { if (!ask) { ask = true; b.textContent = 'Na pewno? Kliknij jeszcze raz'; return; } ask = false; if (job) job.stop = true; clearTimeout(repT); S = blank(); msg = ''; save(); render(); }
+  });
+  document.addEventListener('change', ev => { const k = ev.target.dataset && ev.target.dataset.plc; if (k) { S.chk[k] = ev.target.checked; save(); } });
+  document.addEventListener('input', ev => {
+    const k = ev.target.dataset && ev.target.dataset.plt; if (!k) return; const x = parseFloat(String(ev.target.value).replace(',', '.'));
+    if (isFinite(x)) S.t[k] = x; else delete S.t[k]; save(); ui(); if (S.t.v0 != null || S.t.v1 != null) later();
+  });
+  return { render, ui, busy: () => !!job };
 }
 
 /* ===== Dziennik: zapis logów w telefonie (IndexedDB) i wysyłka do prywatnego repozytorium GitHub ===== */
@@ -4585,7 +4773,7 @@ function createJournal(api) {
   const dstamp = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
   const tstamp = d => `${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const KINDS = {
-    raport: 'Raport', nagranie: 'Nagranie parametrów', rejestr: 'Rejestr jazdy', 'test-p0299': 'Test doładowania (P0299)', 'test-ogrzewanie': 'Test nagrzewania', 'test-map': 'Czujnik MAP (ciśnienia)', 'test-p2563': 'Strażnik P2563 (zimny start)', 'test-wastegate': 'Test wastegate (Następny krok)', 'test-klima': 'Climatronic (nawiew i klapa)', 'test-akumulator': 'Akumulator',
+    raport: 'Raport', nagranie: 'Nagranie parametrów', rejestr: 'Rejestr jazdy', 'test-p0299': 'Test doładowania (P0299)', 'test-ogrzewanie': 'Test nagrzewania', 'test-plan': 'Plan: ogrzewanie i cięgno', 'test-map': 'Czujnik MAP (ciśnienia)', 'test-p2563': 'Strażnik P2563 (zimny start)', 'test-wastegate': 'Test wastegate (Następny krok)', 'test-klima': 'Climatronic (nawiew i klapa)', 'test-akumulator': 'Akumulator',
     'testy-obd': 'Testy sterownika (tryb 06)', skaner: 'Skaner pomiarów VAG', podsluch: 'Podsłuch magistrali', konsola: 'Konsola UDS', komunikacja: 'Log komunikacji'
   };
 
@@ -5183,7 +5371,7 @@ function createBridge(api) {
   };
 
   let elm = null, tr = null, mode = null, sup = new Set();
-  let panels = null, tools = null, batt = null, diag = null, next = null, bridge = null, currentTab = 'next', lastScanAt = 0;
+  let panels = null, tools = null, batt = null, diag = null, next = null, plan = null, bridge = null, currentTab = 'next', lastScanAt = 0;
   let vals = {}, seen = {}, hist = {}, mm = {}, tiles = [];
   let polling = false, pollRun = 0, cycle = 0, rec = null, wake = null, scanning = false, connecting = false, connFail = null, scanAfterMorning = false;
   /* „Wszystkie dane” bez temperatur: te są w zakładce „Klima i temperatury”. */
@@ -5254,7 +5442,7 @@ function createBridge(api) {
   /* ---------- zakładki ---------- */
   $$('.tabs button').forEach(b => b.addEventListener('click', () => {
     $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
-    ['next', 'diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
+    ['next', 'tests', 'diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
     currentTab = b.dataset.tab;
     /* Błędy: po wejściu w zakładkę od razu nowy skan (jeśli ostatni był ponad 20 s temu). */
     if (b.dataset.tab === 'errors' && elm && !scanning && !(batt && batt.hold()) && Date.now() - lastScanAt > 20000) runScan(false);
@@ -5262,7 +5450,7 @@ function createBridge(api) {
     if (b.dataset.tab === 'live') { sizeSparks(); updateTiles(); }
     panels && panels.onTab(currentTab);
     batt && batt.onTab(currentTab);
-    diag && diag.onTab(currentTab); next && next.onTab(currentTab);
+    diag && diag.onTab(currentTab); next && next.onTab(currentTab); plan && plan.ui();
   }));
 
   /* Widok prosty: tylko Diagnoza i Błędy. „Więcej zakładek” pokazuje resztę (zapamiętane). Aktywna zakładka zaawansowana zawsze zostaje widoczna. */
@@ -5282,7 +5470,7 @@ function createBridge(api) {
     const mk = $('.mark'); if (mk) mk.textContent = { vag: 'VAG', bmw: 'BMW', mitsubishi: 'MIT' }[b] || 'OBD';
     if (document.body.dataset.brand === b) return;
     document.body.dataset.brand = b;
-    panels && panels.render(); batt && batt.render(); diag && diag.render(); next && next.render(); tools && !tools.busy() && tools.render();
+    panels && panels.render(); batt && batt.render(); diag && diag.render(); next && next.render(); plan && plan.render(); tools && !tools.busy() && tools.render();
   }
 
   /* ---------- grupy i kafelki ---------- */
@@ -5373,7 +5561,7 @@ function createBridge(api) {
 
   /* ---------- odczyt na żywo ---------- */
   function activeKeys() {
-    /* Testy w tle i krok z zakładki „Następny krok” dokładają swoje parametry, a nie zastępują tych z ekranu (inaczej napięcie na Diagnozie zamierało). */
+    /* Testy w tle i krok z zakładki Testy dokładają swoje parametry, a nie zastępują tych z ekranu (inaczej napięcie na Diagnozie zamierało). */
     const bg = [...((panels && panels.keysFor(currentTab)) || []), ...((next && next.keysFor(currentTab)) || [])];
     const own = (batt && batt.keysFor(currentTab)) || (diag && diag.keysFor(currentTab));
     if (bg.length && currentTab === 'live' && cycle % 3 === 0) bg.push(...(view === 'all' ? LIVE_GROUPS.map(g => g[0]) : [view]).flatMap(g => ORDER[g]));
@@ -5448,7 +5636,7 @@ function createBridge(api) {
         if (tn - lastDraw >= R.draw && !document.hidden) {
           lastDraw = tn;
           if (!$('#tab-live').hidden) updateTiles();
-          updateAlerts(); diag && diag.tick(); next && next.ui();
+          updateAlerts(); diag && diag.tick(); next && next.ui(); plan && plan.ui();
         }
         batt && batt.tick();
         panels && panels.tick(live);   // testy w panelach zbierają próbki z każdego cyklu
@@ -5754,7 +5942,7 @@ function createBridge(api) {
     logLine('— połączenie przerwane' + (msg ? ': ' + msg : '')); sessEnd();
     chip('Połączenie przerwane', ''); banner(msg || 'Połączenie z adapterem zostało przerwane. Sprawdź adapter i połącz ponownie.', 'warn', t && t.port ? { label: 'Połącz ponownie', fn: () => connect('serial') } : undefined);
     if (t && t.port && !document.hidden) autoReconnect(1);
-    next && next.ui();
+    next && next.ui(); plan && plan.ui();
   }
   /* ---------- łączenie samoczynne ----------
      Adapter domyślny to V-LINK. Chrome nie podaje nazw portów, więc sprawdzamy porty, na które strona ma zgodę, i bierzemy ten, który odpowie na ATI.
@@ -5835,7 +6023,7 @@ function createBridge(api) {
     $('#btnBridge').disabled = connecting; $('#btnPoll').disabled = !on; $('#btnRec').disabled = !on;
     $('#btnScan').disabled = !on || scanning; $('#btnState').disabled = !on;
     $('#btnBle').disabled = $('#btnSerial').disabled = connecting;
-    tools && tools.sync(); next && next.ui();
+    tools && tools.sync(); next && next.ui(); plan && plan.ui();
   }
   /* all: przy BLE pokaż wszystkie urządzenia, przy porcie szeregowym pokaż okno wyboru portu. quiet: samoczynna próba po zerwaniu. */
   async function connect(kind, all, quiet, ready) {
@@ -6314,18 +6502,18 @@ function createBridge(api) {
     return out.length ? out : [[0x0100, 0x2FFF]];
   };
   const clima = { scanning: false, found: (() => { try { return JSON.parse(store.get('climaFound', '[]')); } catch (e) { return []; } })() };
-  async function climaScan(onProg) {
+  async function climaScan(onProg, ranges) {
     const e = elm; if (!e || clima.scanning || (tools && tools.busy())) return null;
     clima.scanning = true; const resume = pause(); const found = []; let err = null, stopped = false;
     try {
-      await e.op(() => e.scanDidsFast(CLIMA, climaRanges(), { stop: () => (stopped = clima.stopReq || e !== elm), onProgress: (did, n, tot) => onProg && onProg(did, n, tot, found.length), onFound: fd => found.push(fd) }));
+      await e.op(() => e.scanDidsFast(CLIMA, ranges || climaRanges(), { stop: () => (stopped = clima.stopReq || e !== elm), onProgress: (did, n, tot) => onProg && onProg(did, n, tot, found.length), onFound: fd => found.push(fd) }));
     } catch (x) { err = x.message; logLine('! Climatronic, szukanie odczytów: ' + err); }
     clima.scanning = false; clima.stopReq = false; resume();
     if (e !== elm) return null;
     clima.found = found.map(fd => ({ did: fd.did, b: fd.bytes }));
     try { store.set('climaFound', JSON.stringify(clima.found)); } catch (x) {}
     const hx = b => b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-    saveLog('test-klima', `Climatronic: wyszukane odczyty (${found.length})`, ['== Climatronic (moduł 08): numery 0x22, które odpowiadają ==', `Zakres: ${climaRanges().map(([a, b]) => a.toString(16).toUpperCase() + '–' + b.toString(16).toUpperCase()).join(', ')}${stopped ? ' (przerwane)' : ''}${err ? ' · błąd: ' + err : ''}`, `Płyn silnika: ${vals.coolant ?? '—'} °C, otoczenie: ${vals.ambient ?? '—'} °C`, '', ...found.map(fd => `${fd.did.toString(16).toUpperCase().padStart(4, '0')} (${fd.bytes.length} B): ${hx(fd.bytes)}`)].join('\n'));
+    saveLog('test-klima', `Climatronic: wyszukane odczyty (${found.length})`, ['== Climatronic (moduł 08): numery 0x22, które odpowiadają ==', `Zakres: ${(ranges || climaRanges()).map(([a, b]) => a.toString(16).toUpperCase() + '–' + b.toString(16).toUpperCase()).join(', ')}${stopped ? ' (przerwane)' : ''}${err ? ' · błąd: ' + err : ''}`, `Płyn silnika: ${vals.coolant ?? '—'} °C, otoczenie: ${vals.ambient ?? '—'} °C`, '', ...found.map(fd => `${fd.did.toString(16).toUpperCase().padStart(4, '0')} (${fd.bytes.length} B): ${hx(fd.bytes)}`)].join('\n'));
     return { n: found.length, err, stopped };
   }
   /* Jedna runda odczytu: krótkie odczyty Climatronica (do 8 bajtów) i temperatura płynu ze sterownika silnika. */
@@ -6387,12 +6575,16 @@ function createBridge(api) {
     readC2, pause, choose: id => { c2.choose(id); panels && panels.render(); },
     mark: t => p2Mark(t), p2: () => p2 && p2.elm === elm && p2.st !== undefined ? { st: p2.st, bits: p2Bits(p2.st), at: p2.at } : null,
     conn: () => ({ on: !!elm, connecting, fail: connFail, mac: onMac, serial: !!navigator.serial, auto: auto.on ? auto.st : '', bridge: mode === 'bridge' }),
-    connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'next', synced: () => !!store.get('ghToken', ''),
+    connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'tests', synced: () => !!store.get('ghToken', ''),
     showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); }
   });
   batt.render();
   diag.render();
-  next.render();
+  plan = createPlan({
+    elm: () => elm, vals: () => vals, esc, fmtNum, store, brand: () => brand(), saveLog, pause, clima, climaScan, climaRound,
+    connInfo: () => next.connInfo(), rod: k => next.rod(k), visible: () => currentTab === 'next'
+  });
+  next.render(); plan.render();
   tools.render();
   applyBrand();
   bridge = createBridge({
@@ -6413,7 +6605,7 @@ function createBridge(api) {
   if (navigator.serial) { $('#btnSerial').classList.add('primary'); $('#btnBle').classList.remove('primary'); }
   if (MAC) {
     if (!navigator.serial) banner('Na Macu otwórz aplikację w Chrome lub Edge: Safari i Firefox nie mają Portu COM. Albo użyj mostu („Inne urządzenie”) z telefonu z Androidem.', 'info', { label: 'Inne urządzenie', fn: () => bridge.dialog() });
-    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Następny krok, 2 Diagnoza, 3 Błędy, S skan. */
+    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Plan, 2 Diagnoza, 3 Błędy, S skan. */
     document.addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
       if (e.key === '1') $('.tabs button[data-tab="next"]').click();
@@ -6421,7 +6613,7 @@ function createBridge(api) {
       else if (e.key === '3') $('.tabs button[data-tab="errors"]').click();
       else if ((e.key === 's' || e.key === 'S') && elm && !scanning && (currentTab === 'diag' || currentTab === 'errors')) runScan(false);
     });
-    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Następny krok · <kbd>2</kbd> Diagnoza · <kbd>3</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
+    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Plan · <kbd>2</kbd> Diagnoza · <kbd>3</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
   }
   if (auto.on) {
     autoGo(true);

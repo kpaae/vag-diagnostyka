@@ -22,9 +22,10 @@
 <div class="tabbar">
   <div class="wrap tabrow">
     <nav class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="next" aria-selected="true">Następny krok</button>
+      <button type="button" role="tab" data-tab="next" aria-selected="true">Plan</button>
       <button type="button" role="tab" data-tab="diag" aria-selected="false">Diagnoza</button>
       <button type="button" role="tab" data-tab="errors" aria-selected="false">Błędy<span id="errBadge" class="badge" hidden></span></button>
+      <button type="button" role="tab" class="adv" data-tab="tests" aria-selected="false">Testy</button>
       <button type="button" role="tab" class="adv" data-tab="batt" aria-selected="false">Start</button>
       <button type="button" role="tab" class="adv" data-tab="heat" aria-selected="false">Klima i temperatury</button>
       <button type="button" role="tab" class="adv" data-tab="live" aria-selected="false">Wszystkie dane</button>
@@ -38,7 +39,8 @@
 </div>
 
 <main class="wrap">
-  <section id="tab-next" class="panel"><div id="nextPanel" class="pstack"></div></section>
+  <section id="tab-next" class="panel"><div id="planPanel" class="pstack"></div></section>
+  <section id="tab-tests" class="panel" hidden><div id="nextPanel" class="pstack"></div></section>
   <section id="tab-diag" class="panel" hidden><div id="diagPanel" class="pstack"></div></section>
 
   <section id="tab-live" hidden>

@@ -15,7 +15,7 @@ function createNext(api) {
   const save = () => api.store.set('nextWg', JSON.stringify(S));
   let link = null, seg = null, miss = 0, segN = 0, wasOff = true, asked = 0, ext = false, refused = '', fbT = 0, okT = 0, fb = false, rows = [], t0 = 0, lastRow = 0, cap = null;
 
-  const keysFor = tab => tab === 'next' || (api.elm() && api.brand() === 'vag') ? KEYS : null;
+  const keysFor = tab => tab === 'next' || tab === 'tests' || (api.elm() && api.brand() === 'vag') ? KEYS : null;
 
   const heat = createHeat2({ ...api, connStep: () => { const c = api.conn(); return c.connecting || !c.on && c.mac && c.auto || c.fail && c.fail.kind === 'serial' && c.mac ? step() : null; } });
 
@@ -204,11 +204,18 @@ function createNext(api) {
     ui();
   }
   document.addEventListener('click', ev => {
-    const b = ev.target.closest && ev.target.closest('#nextPanel [data-nx]'); if (!b) return; const k = b.dataset.nx;
+    const b = ev.target.closest && ev.target.closest('#nextPanel [data-nx], #planPanel [data-nx]'); if (!b) return; const k = b.dataset.nx;
     if (k === 'conn') api.connect(false); else if (k === 'pick') api.connect(true); else if (k === 'bridge') api.bridgeDialog(); else if (k === 'diag') api.showTab('diag');
     else if (k === 'fixed') { S.fixed = Date.now(); save(); ui(); } else if (/^ins/.test(k)) { S.insp = Date.now(); S.insR = k; save(); ui(); } else if (k === 'again') { S.cap = null; S.insp = null; S.on = []; cap = null; save(); ui(); } else if (k === 'unfix') { S.fixed = null; save(); ui(); }
     else if (k === 'reset') { S.on = []; S.fb = []; S.cap = null; S.insp = null; cap = null; save(); ui(); }
     else if (k === 'copy') navigator.clipboard.writeText(sheet()).then(() => { b.textContent = 'Skopiowano'; setTimeout(() => { b.textContent = 'Kopiuj kartkę'; }, 1800); }, () => { b.textContent = 'Nie udało się skopiować'; });
   });
-  return { render, ui, sample, keysFor, fallback: () => fb, onTab: () => ui() };
+  /* Dla zakładki Plan: tylko sprawa połączenia. */
+  function connInfo() {
+    const c = api.conn(); if (c.on) return null;
+    if (c.connecting || c.auto === 'search' || c.mac && (c.auto || c.fail && c.fail.kind === 'serial')) return step();
+    return { t: 'Połącz adapter', h: '<p>Adapter w gnieździe OBD, zapłon włączony.</p>', b: c.serial ? B('conn', 'Połącz', true) : B('bridge', 'Inne urządzenie', true) };
+  }
+  const rod = k => { S.insp = Date.now(); S.insR = { ok: 'insOk', tight: 'insTight', loose: 'insLoose', no: 'insNo' }[k]; save(); };
+  return { render, ui, sample, connInfo, rod, keysFor, fallback: () => fb, onTab: () => ui() };
 }

@@ -52,7 +52,7 @@
   };
 
   let elm = null, tr = null, mode = null, sup = new Set();
-  let panels = null, tools = null, batt = null, diag = null, next = null, bridge = null, currentTab = 'next', lastScanAt = 0;
+  let panels = null, tools = null, batt = null, diag = null, next = null, plan = null, bridge = null, currentTab = 'next', lastScanAt = 0;
   let vals = {}, seen = {}, hist = {}, mm = {}, tiles = [];
   let polling = false, pollRun = 0, cycle = 0, rec = null, wake = null, scanning = false, connecting = false, connFail = null, scanAfterMorning = false;
   /* „Wszystkie dane” bez temperatur: te są w zakładce „Klima i temperatury”. */
@@ -123,7 +123,7 @@
   /* ---------- zakładki ---------- */
   $$('.tabs button').forEach(b => b.addEventListener('click', () => {
     $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b ? 'true' : 'false'));
-    ['next', 'diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
+    ['next', 'tests', 'diag', 'live', 'boost', 'heat', 'batt', 'errors', 'tools', 'state', 'log'].forEach(t => { $('#tab-' + t).hidden = t !== b.dataset.tab; });
     currentTab = b.dataset.tab;
     /* Błędy: po wejściu w zakładkę od razu nowy skan (jeśli ostatni był ponad 20 s temu). */
     if (b.dataset.tab === 'errors' && elm && !scanning && !(batt && batt.hold()) && Date.now() - lastScanAt > 20000) runScan(false);
@@ -131,7 +131,7 @@
     if (b.dataset.tab === 'live') { sizeSparks(); updateTiles(); }
     panels && panels.onTab(currentTab);
     batt && batt.onTab(currentTab);
-    diag && diag.onTab(currentTab); next && next.onTab(currentTab);
+    diag && diag.onTab(currentTab); next && next.onTab(currentTab); plan && plan.ui();
   }));
 
   /* Widok prosty: tylko Diagnoza i Błędy. „Więcej zakładek” pokazuje resztę (zapamiętane). Aktywna zakładka zaawansowana zawsze zostaje widoczna. */
@@ -151,7 +151,7 @@
     const mk = $('.mark'); if (mk) mk.textContent = { vag: 'VAG', bmw: 'BMW', mitsubishi: 'MIT' }[b] || 'OBD';
     if (document.body.dataset.brand === b) return;
     document.body.dataset.brand = b;
-    panels && panels.render(); batt && batt.render(); diag && diag.render(); next && next.render(); tools && !tools.busy() && tools.render();
+    panels && panels.render(); batt && batt.render(); diag && diag.render(); next && next.render(); plan && plan.render(); tools && !tools.busy() && tools.render();
   }
 
   /* ---------- grupy i kafelki ---------- */
@@ -242,7 +242,7 @@
 
   /* ---------- odczyt na żywo ---------- */
   function activeKeys() {
-    /* Testy w tle i krok z zakładki „Następny krok” dokładają swoje parametry, a nie zastępują tych z ekranu (inaczej napięcie na Diagnozie zamierało). */
+    /* Testy w tle i krok z zakładki Testy dokładają swoje parametry, a nie zastępują tych z ekranu (inaczej napięcie na Diagnozie zamierało). */
     const bg = [...((panels && panels.keysFor(currentTab)) || []), ...((next && next.keysFor(currentTab)) || [])];
     const own = (batt && batt.keysFor(currentTab)) || (diag && diag.keysFor(currentTab));
     if (bg.length && currentTab === 'live' && cycle % 3 === 0) bg.push(...(view === 'all' ? LIVE_GROUPS.map(g => g[0]) : [view]).flatMap(g => ORDER[g]));
@@ -317,7 +317,7 @@
         if (tn - lastDraw >= R.draw && !document.hidden) {
           lastDraw = tn;
           if (!$('#tab-live').hidden) updateTiles();
-          updateAlerts(); diag && diag.tick(); next && next.ui();
+          updateAlerts(); diag && diag.tick(); next && next.ui(); plan && plan.ui();
         }
         batt && batt.tick();
         panels && panels.tick(live);   // testy w panelach zbierają próbki z każdego cyklu
@@ -623,7 +623,7 @@
     logLine('— połączenie przerwane' + (msg ? ': ' + msg : '')); sessEnd();
     chip('Połączenie przerwane', ''); banner(msg || 'Połączenie z adapterem zostało przerwane. Sprawdź adapter i połącz ponownie.', 'warn', t && t.port ? { label: 'Połącz ponownie', fn: () => connect('serial') } : undefined);
     if (t && t.port && !document.hidden) autoReconnect(1);
-    next && next.ui();
+    next && next.ui(); plan && plan.ui();
   }
   /* ---------- łączenie samoczynne ----------
      Adapter domyślny to V-LINK. Chrome nie podaje nazw portów, więc sprawdzamy porty, na które strona ma zgodę, i bierzemy ten, który odpowie na ATI.
@@ -704,7 +704,7 @@
     $('#btnBridge').disabled = connecting; $('#btnPoll').disabled = !on; $('#btnRec').disabled = !on;
     $('#btnScan').disabled = !on || scanning; $('#btnState').disabled = !on;
     $('#btnBle').disabled = $('#btnSerial').disabled = connecting;
-    tools && tools.sync(); next && next.ui();
+    tools && tools.sync(); next && next.ui(); plan && plan.ui();
   }
   /* all: przy BLE pokaż wszystkie urządzenia, przy porcie szeregowym pokaż okno wyboru portu. quiet: samoczynna próba po zerwaniu. */
   async function connect(kind, all, quiet, ready) {
@@ -1183,18 +1183,18 @@
     return out.length ? out : [[0x0100, 0x2FFF]];
   };
   const clima = { scanning: false, found: (() => { try { return JSON.parse(store.get('climaFound', '[]')); } catch (e) { return []; } })() };
-  async function climaScan(onProg) {
+  async function climaScan(onProg, ranges) {
     const e = elm; if (!e || clima.scanning || (tools && tools.busy())) return null;
     clima.scanning = true; const resume = pause(); const found = []; let err = null, stopped = false;
     try {
-      await e.op(() => e.scanDidsFast(CLIMA, climaRanges(), { stop: () => (stopped = clima.stopReq || e !== elm), onProgress: (did, n, tot) => onProg && onProg(did, n, tot, found.length), onFound: fd => found.push(fd) }));
+      await e.op(() => e.scanDidsFast(CLIMA, ranges || climaRanges(), { stop: () => (stopped = clima.stopReq || e !== elm), onProgress: (did, n, tot) => onProg && onProg(did, n, tot, found.length), onFound: fd => found.push(fd) }));
     } catch (x) { err = x.message; logLine('! Climatronic, szukanie odczytów: ' + err); }
     clima.scanning = false; clima.stopReq = false; resume();
     if (e !== elm) return null;
     clima.found = found.map(fd => ({ did: fd.did, b: fd.bytes }));
     try { store.set('climaFound', JSON.stringify(clima.found)); } catch (x) {}
     const hx = b => b.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-    saveLog('test-klima', `Climatronic: wyszukane odczyty (${found.length})`, ['== Climatronic (moduł 08): numery 0x22, które odpowiadają ==', `Zakres: ${climaRanges().map(([a, b]) => a.toString(16).toUpperCase() + '–' + b.toString(16).toUpperCase()).join(', ')}${stopped ? ' (przerwane)' : ''}${err ? ' · błąd: ' + err : ''}`, `Płyn silnika: ${vals.coolant ?? '—'} °C, otoczenie: ${vals.ambient ?? '—'} °C`, '', ...found.map(fd => `${fd.did.toString(16).toUpperCase().padStart(4, '0')} (${fd.bytes.length} B): ${hx(fd.bytes)}`)].join('\n'));
+    saveLog('test-klima', `Climatronic: wyszukane odczyty (${found.length})`, ['== Climatronic (moduł 08): numery 0x22, które odpowiadają ==', `Zakres: ${(ranges || climaRanges()).map(([a, b]) => a.toString(16).toUpperCase() + '–' + b.toString(16).toUpperCase()).join(', ')}${stopped ? ' (przerwane)' : ''}${err ? ' · błąd: ' + err : ''}`, `Płyn silnika: ${vals.coolant ?? '—'} °C, otoczenie: ${vals.ambient ?? '—'} °C`, '', ...found.map(fd => `${fd.did.toString(16).toUpperCase().padStart(4, '0')} (${fd.bytes.length} B): ${hx(fd.bytes)}`)].join('\n'));
     return { n: found.length, err, stopped };
   }
   /* Jedna runda odczytu: krótkie odczyty Climatronica (do 8 bajtów) i temperatura płynu ze sterownika silnika. */
@@ -1256,12 +1256,16 @@
     readC2, pause, choose: id => { c2.choose(id); panels && panels.render(); },
     mark: t => p2Mark(t), p2: () => p2 && p2.elm === elm && p2.st !== undefined ? { st: p2.st, bits: p2Bits(p2.st), at: p2.at } : null,
     conn: () => ({ on: !!elm, connecting, fail: connFail, mac: onMac, serial: !!navigator.serial, auto: auto.on ? auto.st : '', bridge: mode === 'bridge' }),
-    connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'next', synced: () => !!store.get('ghToken', ''),
+    connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'tests', synced: () => !!store.get('ghToken', ''),
     showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); }
   });
   batt.render();
   diag.render();
-  next.render();
+  plan = createPlan({
+    elm: () => elm, vals: () => vals, esc, fmtNum, store, brand: () => brand(), saveLog, pause, clima, climaScan, climaRound,
+    connInfo: () => next.connInfo(), rod: k => next.rod(k), visible: () => currentTab === 'next'
+  });
+  next.render(); plan.render();
   tools.render();
   applyBrand();
   bridge = createBridge({
@@ -1282,7 +1286,7 @@
   if (navigator.serial) { $('#btnSerial').classList.add('primary'); $('#btnBle').classList.remove('primary'); }
   if (MAC) {
     if (!navigator.serial) banner('Na Macu otwórz aplikację w Chrome lub Edge: Safari i Firefox nie mają Portu COM. Albo użyj mostu („Inne urządzenie”) z telefonu z Androidem.', 'info', { label: 'Inne urządzenie', fn: () => bridge.dialog() });
-    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Następny krok, 2 Diagnoza, 3 Błędy, S skan. */
+    /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Plan, 2 Diagnoza, 3 Błędy, S skan. */
     document.addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
       if (e.key === '1') $('.tabs button[data-tab="next"]').click();
@@ -1290,7 +1294,7 @@
       else if (e.key === '3') $('.tabs button[data-tab="errors"]').click();
       else if ((e.key === 's' || e.key === 'S') && elm && !scanning && (currentTab === 'diag' || currentTab === 'errors')) runScan(false);
     });
-    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Następny krok · <kbd>2</kbd> Diagnoza · <kbd>3</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
+    const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Plan · <kbd>2</kbd> Diagnoza · <kbd>3</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
   }
   if (auto.on) {
     autoGo(true);
