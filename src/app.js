@@ -35,6 +35,13 @@
   };
   const framed = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const C2MOD = { tx: 0x7E0, rx: 0x7E8 };
+  /* Kandydaci na czujnik 2: numer + sposób przeliczenia (C2DEC w heat2.js). PID 67 idzie zwykłym zapytaniem OBD. */
+  async function readC2(e, ids) {
+    const out = {}, uds = [...new Set(ids.filter(i => i >> 16 !== 8).map(i => i & 0xFFFF))];
+    if (ids.some(i => i >> 16 === 8)) { const r = await e.op(async () => { await e.select(C2MOD.tx, C2MOD.rx); return e.request('0167', { attempts: 1 }); }); if (!r.err && /^4167/.test(r.data)) for (const i of ids) if (i >> 16 === 8) { const v = c2Value(i, r.data.slice(4).match(/../g).slice(0, 3).map(x => parseInt(x, 16))); if (v != null) out[i] = v; } }
+    if (uds.length) { const m = await e.op(() => e.readDidsRaw(C2MOD, uds)); for (const i of ids) { const v = i >> 16 !== 8 ? c2Value(i, m[i & 0xFFFF]) : null; if (v != null) out[i] = v; } }
+    return out;
+  }
   const c2num = v => { const n = parseInt(v, 10); return isFinite(n) ? n : null; };
   const c2 = {
     sel: c2num(store.get('c2sel', null)),
@@ -287,14 +294,14 @@
         const res = await e.op(() => e.readLive(defsFor(keys)));
         if (keys.includes('adapterV') && (cycle % (keyOn ? 4 : 10) === 0 || vals.adapterV == null)) { const v = await e.op(() => e.voltage()); if (v != null) res.adapterV = v; }
         /* Czujnik 2 płynu: wybrany numer co 2. cykl, a w trakcie szukania kandydaci co 3. cykl (bajt − 40 °C). */
-        if (brand() === 'vag' && c2.sel != null && keys.includes('coolant2') && cycle % 2 === 0) { const m = await e.op(() => e.readDidsRaw(C2MOD, [c2.sel])), b = m[c2.sel]; if (b && b.length === 1) res.coolant2 = b[0] - 40; }
+        if (brand() === 'vag' && c2.sel != null && keys.includes('coolant2') && cycle % 2 === 0) { const m = await readC2(e, [c2.sel]); if (m[c2.sel] != null) res.coolant2 = m[c2.sel]; }
         /* Nowe połączenie: stare odczyty Simos18 nie mogą trafić do rejestru, a dostępność sprawdzamy od razu, nie dopiero w karcie MAP. */
         if (udsPr.elm !== e) { udsPr.ok.clear(); udsPr.elm = e; for (const c of Object.values(CAT)) if (c.uds != null) delete vals[c.key]; }
         /* Przy wyłączonym zapłonie sterownik nie odpowie, więc pusty wynik sprawdzamy ponownie co 10 s. */
         if (brand() === 'vag' && (store.get('brand', 'auto') !== 'auto' || report.vin || cycle > 30) && (udsPr.tried !== e || (!udsPr.ok.size && Date.now() - (udsPr.at || 0) > 10000)) && cycle >= 2) { udsPr.tried = e; udsPr.at = Date.now(); await udsProbe(); }
         { const uk = keys.filter(k => CAT[k] && CAT[k].uds != null && udsPr.ok.has(CAT[k].uds) && (k !== 'baroU' || cycle % 10 === 0 || vals.baroU == null));
           if (uk.length) { const m = await e.op(() => e.readDidsRaw(C2MOD, uk.map(k => CAT[k].uds))); for (const k of uk) { const def = SIMOS18_DIDS.find(d => d.did === CAT[k].uds), v = m[CAT[k].uds] && decodeSimosDid(def, m[CAT[k].uds]); if (v != null) res[k] = v; } } }
-        if (c2.probe && c2.sel == null && cycle % 3 === 0) for (const d of c2.cands) { if (e !== elm) break; const b = await e.op(() => e.readDidRaw(C2MOD, d)); if (b && b.length === 1) c2.vals[d] = b[0] - 40; }
+        if (c2.probe && c2.sel == null && cycle % 3 === 0) Object.assign(c2.vals, await readC2(e, c2.cands));
         if (run !== pollRun || e !== elm) break;
         const live = 'rpm' in res;
         Object.assign(vals, res);
@@ -1206,6 +1213,7 @@
   next = createNext({
     elm: () => elm, vals: () => vals, fresh: (k, n = 1) => cycle - (seen[k] ?? -99) <= n, esc, fmtNum, store, brand: () => brand(), vin: () => report.vin, saveLog, logLine,
     avail: k => avail(k), probed: () => udsPr.elm === elm && udsPr.ok.size > 0, allow: did => udsPr.ok.add(did), mod: C2MOD,
+    readC2, pause, choose: id => { c2.choose(id); panels && panels.render(); },
     mark: t => p2Mark(t), p2: () => p2 && p2.elm === elm && p2.st !== undefined ? { st: p2.st, bits: p2Bits(p2.st), at: p2.at } : null,
     conn: () => ({ on: !!elm, connecting, fail: connFail, mac: onMac, serial: !!navigator.serial, bridge: mode === 'bridge' }),
     connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'next', synced: () => !!store.get('ghToken', ''),

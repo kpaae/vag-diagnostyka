@@ -893,7 +893,7 @@ class ELM {
   /* Szybkie przeszukanie numerów 0x22: z cyfrą liczby odpowiedzi odmowa wraca od razu (ok. 50 ms zamiast 200–400 ms).
      Znalezione numery czytamy jeszcze raz bez cyfry, bo dłuższa odpowiedź (kilka ramek) mogłaby zostać ucięta.
      Gdy adapter nie zna cyfry albo moduł przestaje odpowiadać, przechodzimy na zwykłe zapytania albo kończymy. */
-  async scanDidsFast(mod, ranges, { onProgress, onFound, stop } = {}) {
+  async scanDidsFast(mod, ranges, { onProgress, onFound, stop, single } = {}) {
     if (mod.bmw != null) return this.scanDids(mod, ranges, { onProgress, onFound, stop });
     const found = []; let n = 0, silent = 0; const total = ranges.reduce((a, [lo, hi]) => a + hi - lo + 1, 0);
     await this.select(mod.tx, mod.rx);
@@ -908,7 +908,8 @@ class ELM {
       silent = 0;
       if (r.err || !r.data.startsWith('62' + hex4(did))) continue;
       let use = r;
-      if (cnt) { const full = await this.request(q, { attempts: 2 }); if (!full.err && full.data.startsWith('62' + hex4(did))) use = full; }
+      /* single: interesują nas tylko krótkie odczyty (jedna ramka), więc bez drugiego, wolnego zapytania. */
+      if (cnt && !(single && r.data.length <= 14)) { const full = await this.request(q, { attempts: 2 }); if (!full.err && full.data.startsWith('62' + hex4(did))) use = full; }
       const f = { did, bytes: bytesOf(use.data).slice(3) };
       found.push(f); onFound && onFound(f);
     }

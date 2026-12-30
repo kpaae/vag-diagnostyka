@@ -600,7 +600,7 @@ function createPanels(api) {
 
   /* Drugi czujnik płynu (za chłodnicą): wybrany numer, a przed wyborem lista kandydatów zapisywana obok. */
   const c2 = api.c2 || { sel: null, cands: [], vals: {}, probe: false, choose() {}, setCands() {} };
-  const c2hex = d => '0x' + d.toString(16).toUpperCase().padStart(4, '0');
+  const c2hex = d => c2Name(d);
   const heatCols = () => HEAT_COLS.concat(c2.cands.map(d => ['c' + d, 'DID ' + c2hex(d) + ' [°C]']));
   const sampleHeat = v => {
     const o = { t: (performance.now() - ht.t0) / 60000, ect: v.coolant, ect2: v.coolant2, oil: v.oil, amb: v.ambient, iat: v.iat, rpm: v.rpm, speed: v.speed, run: v.runTime };

@@ -8,6 +8,8 @@ Webowa aplikacja diagnostyczna dla aut grupy VAG (VW, Audi, Seat/Cupra, Škoda) 
 
 Domyślnie widać trzy zakładki: **Następny krok** (co zrobić teraz: zimny pomiar wastegate z 5 włączeń zapłonu i 3 minut po starcie, oględziny, sesja VCDS, kontrola po naprawie), **Diagnoza** (błędy, strażnik P2563 i P0236, ciśnienia, wastegate, napięcie z krótką oceną) i **Błędy** (pełny skan). „Więcej zakładek” pokazuje resztę; wybór jest zapamiętany. Skróty na Macu: `1` Następny krok, `2` Diagnoza, `3` Błędy, `S` skanuj.
 
+**Ogrzewanie na pierwszej zakładce**: szukanie czujnika 2 płynu (za chłodnicą) na zimnym silniku (PID 67, potem 0x22 w zakresach 1000–13FF i 2000–21FF), nagranie rozgrzewania i ocena nawiewu z pięciu pomiarów. Czujnik 2 to odczyt, który na zimno równa się płynowi, długo zostaje zimny i rośnie z opóźnieniem. Wynik jest wnioskiem z danych. Log zawiera surowe wartości wszystkich znalezionych numerów przy 40, 60, 80 i 92 °C.
+
 **Połączenie na Macu** (Chrome lub Edge, bez mostu): wybierz port z „cu.” na początku, np. `cu.V-LINK`. Web Serial nie podaje nazw portów, a macOS pokazuje też porty, które się otwierają i milczą. Aplikacja sprawdza więc naraz wszystkie dozwolone porty (ATI, do 9 s) i zostawia ten, który odpowie. Gdy wszystkie milczą, próbuje jeszcze portu Bluetooth przeglądarki i ponawia. Łączenie można anulować, a zerwane albo zawieszone łącze (3 polecenia bez żadnego znaku) wykrywa się samo i jest ponawiane do 3 razy. Zgoda na port systemowy znika po zamknięciu Chrome, wtedy trzeba wskazać go ponownie.
 
 **Tryb awaryjny wastegate**: zadane ≤ 6 % przy puszczonym gazie w jeździe przez 3 s. W logach 22.11–19.12 taki stan występował prawie wyłącznie po nieudanym teście P2563.

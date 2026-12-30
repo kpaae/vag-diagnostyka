@@ -4,7 +4,7 @@
 function createNext(api) {
   const $ = s => document.querySelector(s);
   const { esc } = api;
-  const KEYS = ['rpm', 'speed', 'pedal', 'coolant', 'ecuV', 'wgU', 'wgUsp', 'wgV', 'wgVl', 'wgDuty'];
+  const KEYS = ['rpm', 'speed', 'pedal', 'coolant', 'ecuV', 'wgU', 'wgUsp', 'wgV', 'wgVl', 'wgDuty', 'ambient'];
   const NEED = 8, COLD = 40, KEYSN = 5, CAP = 180000, STEP = 64 * 5 / 32768;                         // jeden krok przetwornika: 0x40
   const med = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
   const pct = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(q * b.length))]; };
@@ -16,6 +16,8 @@ function createNext(api) {
   let link = null, seg = null, miss = 0, segN = 0, wasOff = true, asked = 0, ext = false, refused = '', fbT = 0, okT = 0, fb = false, rows = [], t0 = 0, lastRow = 0, cap = null;
 
   const keysFor = tab => tab === 'next' || (api.elm() && api.brand() === 'vag') ? KEYS : null;
+
+  const heat = createHeat2({ ...api, connStep: () => { const c = api.conn(); return c.connecting || c.fail && c.fail.kind === 'serial' && c.mac ? step() : null; } });
 
   /* ---------- pomiar (z pętli odczytu) ---------- */
   async function ask(e) {
@@ -29,6 +31,7 @@ function createNext(api) {
     else { api.logLine('— napięcie czujnika wastegate: ' + (r.err || r.data)); if (r.nrc && r.nrc !== '22') refused = r.err; }
   }
   async function sample(e, live) {
+    await heat.sample(e, live);
     if (link !== e) { link = e; seg = null; miss = 0; wasOff = true; asked = 0; ext = false; refused = ''; fbT = okT = 0; fb = false; rows = []; t0 = Date.now(); cap = null; }
     if (api.brand() !== 'vag') return;
     const vin = api.vin(); if (vin && S.vin !== vin) { if (S.vin) S = blank(); S.vin = vin; save(); }
@@ -164,6 +167,7 @@ function createNext(api) {
   }
   const set = (id, html) => { const h = $(id); if (h && h.dataset.h !== html) { h.innerHTML = html; h.dataset.h = html; } };
   function ui() {
+    heat.ui();
     if (!api.visible() || !$('#nxNow')) return;
     const s = step(), c = api.conn(), v = c.on ? api.vals() : {}, p = c.on ? api.p2() : null, r = last(), vag = !c.on || api.brand() === 'vag';
     set('#nxNow', `<h2>${s.t}</h2>${s.h}${s.b ? `<div class="actions">${s.b}</div>` : ''}`);
@@ -177,6 +181,8 @@ function createNext(api) {
   function render() {
     const h = $('#nextPanel'); if (!h) return;
     h.innerHTML = `
+      ${heat.html()}
+      <details class="h2-wg" id="nxWg"><summary>Wastegate (P2563): następny krok</summary><div class="pstack">
       <div class="card nx-now" id="nxNow" aria-live="polite"></div>
       <div class="minis" id="nxLive" hidden></div>
       <div class="card" id="nxRes" hidden><div class="card-h"><h3>Zmierzone przy zapłonie</h3><span class="n"><button type="button" class="linkbtn" data-nx="reset">Wyczyść</button></span></div>
@@ -191,7 +197,7 @@ function createNext(api) {
           <li>19.12 po starcie wastegate stał na 100 % przez ok. 47 s, choć zadane było 45–84 %. To może być usterka albo normalny tryb zimnego startu.</li>
           <li>Zapis błędu z 21.10 różni się od wyuczonej wartości o jeden krok pomiaru. To nie dowodzi przesunięcia.</li>
           <li>Po nieudanym teście sterownik przechodzi w tryb awaryjny: przy puszczonym gazie żąda 5 % (otwarty). Aplikacja wykrywa go teraz po 3 s.</li>
-        </ul></details>`;
+        </ul></details></div></details>`;
     ui();
   }
   document.addEventListener('click', ev => {
