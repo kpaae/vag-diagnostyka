@@ -404,7 +404,7 @@ body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), 
       <span class="mark">VAG</span>
       <div>
         <h1>Diagnostyka</h1>
-        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-30 10:22 UTC</p>
+        <p class="proto">ELM327 · ISO 15765-4 CAN 500 kb/s · UDS · build 2026-12-30 19:32 UTC</p>
       </div>
     </div>
     <div class="conn">
@@ -573,7 +573,7 @@ body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), 
 </main>
 
 <script>
-const APP_VERSION = '2026-12-30 10:22 UTC';
+const APP_VERSION = '2026-12-30 19:32 UTC';
 /* ===== VAG Diagnostyka – rdzeń: ELM327 / OBD-II / UDS / symulator ===== */
 'use strict';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -4204,12 +4204,14 @@ const c2Name = id => (id >> 16) === 8 ? 'PID 67' : '0x' + (id & 0xFFFF).toString
 
 function createHeat2(api) {
   const $ = s => document.querySelector(s), { esc } = api;
-  const COLD = 40, KNOWN = new Set(SIMOS18_DIDS.map(d => d.did ?? d[0]));   // znane odczyty (ciśnienia, dolot, olej, płyn 1) nie są kandydatami
+  const COLD = 40, SOAK = 12, OIL = 2 * 65536 + 0x202F, KNOWN = new Set(SIMOS18_DIDS.map(d => d.did ?? d[0]));   // znane odczyty (ciśnienia, dolot, olej, płyn 1) nie są kandydatami
   const BASE = [[0xF467, 0xF467], [0x1000, 0x13FF], [0x2000, 0x21FF]], WIDE = [[0x1400, 0x1FFF], [0x2200, 0x2FFF], [0x3900, 0x3FFF], [0x4300, 0x43FF]];
   const n = (v, d = 0) => v == null || !isFinite(v) ? '—' : api.fmtNum(v, d);
   const med = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
-  const blank = () => ({ v: 1, phase: 'find', cands: [], dids: [], cold: null, best: null, res: null, vent: {}, at: null });
-  let S = blank(); try { const x = JSON.parse(api.store.get('heat2', '')); if (x && x.v === 1) S = { ...blank(), ...x }; } catch (e) {}
+  const blank = () => ({ v: 2, phase: 'find', cands: [], dids: [], cold: null, best: null, res: null, vent: {}, at: null });
+  let S = blank(); try { const x = JSON.parse(api.store.get('heat2', '')); if (x && x.v === 2) S = { ...blank(), ...x }; else if (x) api.choose(null); /* 30.12: pierwsza wersja uznała skaczący odczyt za czujnik 2 */ } catch (e) {}
+  /* Po krótkim postoju silnik jest ciepły, a chłodnica już nie, więc oba czujniki nie pokazują tego samego. */
+  const soaked = v => v.coolant <= COLD && (v.ambient == null ? v.coolant <= 25 : v.coolant - v.ambient <= SOAK);
   const save = () => api.store.set('heat2', JSON.stringify(S));
   let scan = null, msg = '', smp = [], snaps = [], hex0 = {}, snap = null, t0 = 0, last = 0, lastSave = 0, miss = 0, busy = false;
 
@@ -4250,8 +4252,8 @@ function createHeat2(api) {
     try {
       if (!smp.length) t0 = now;
       if (now - last >= 5000) {
-        last = now; const m = await api.readC2(e, S.cands);
-        smp.push({ t: (now - t0) / 60000, ect: v.coolant, amb: v.ambient, rpm: v.rpm, v: v.speed, c: m });
+        last = now; const m = await api.readC2(e, [...S.cands, OIL]);
+        smp.push({ t: (now - t0) / 60000, ect: v.coolant, amb: v.ambient, rpm: v.rpm, v: v.speed, oil: v.oil ?? m[OIL], c: m });
         const top = Math.max(...smp.map(x => x.ect ?? -99));
         if (now - lastSave > 120000) { lastSave = now; report('rozgrzewanie'); }
         /* Migawki wszystkich znalezionych numerów: gdy automat nie wskaże czujnika, da się go znaleźć później z logu. */
@@ -4272,8 +4274,11 @@ function createHeat2(api) {
     const k = P.find(x => x.ect >= Math.max(65, e0 + 35)); if (k) { r.at = k.c[id]; r.frac = (k.c[id] - c0) / (k.ect - e0); }
     const gap = P.reduce((a, x) => a + Math.abs(x.c[id] - x.ect), 0) / P.length;
     r.score = (cM - c0) / (eM - e0) - (r.frac ?? 1);
-    if (gap < 2) r.kind = 'kopia'; else if (cM - cm < 4) r.kind = 'stały'; else if (cM > 125 || cm < -30) r.kind = 'inny';
-    else if (r.frac != null && r.frac < 0.45 && cM - c0 >= 12 && cM <= eM + 4 && r.score > 0.15) r.kind = 'pasuje';
+    /* Płyn nie zmienia się o kilka stopni tam i z powrotem co 5 s. Skaczący odczyt to nie temperatura płynu. */
+    const steps = c.slice(1).map((x, i) => Math.abs(x - c[i])).sort((a, b) => a - b); r.step = steps[Math.floor(steps.length * 0.8)];
+    const O = P.filter(x => x.oil != null), og = O.length > 8 ? O.reduce((a, x) => a + Math.abs(x.c[id] - x.oil), 0) / O.length : 99;
+    if (r.step > 4) r.kind = 'skacze'; else if (og < 4) r.kind = 'olej'; else if (gap < 2) r.kind = 'kopia'; else if (cM - cm < 4) r.kind = 'stały'; else if (cM > 125 || cm < -30) r.kind = 'inny';
+    else if (r.frac != null && r.frac < 0.45 && cM - c0 >= 12 && cM <= eM + 4 && r.score > 0.15) r.kind = (id >> 16) === 5 || (id >> 16) === 6 ? 'możliwy' : 'pasuje';   // ÷ 100 i skala turbo to nietypowe zapisy temperatury płynu
     return r;
   }
   function assess() { return S.cands.map(rate).filter(Boolean).sort((a, b) => (b.kind === 'pasuje') - (a.kind === 'pasuje') || (b.score ?? -9) - (a.score ?? -9)); }
@@ -4325,7 +4330,7 @@ function createHeat2(api) {
     if (scan) return { i: 1, t: 'Szukam czujnika 2…', h: `<p>Zostaw zapłon włączony, silnika nie uruchamiaj.</p><div class="h2-bar"><i style="width:${Math.round(scan.p * 100)}%"></i></div><p class="nx-prog">${Math.round(scan.p * 100)} % · odczytów: ${scan.f}</p>`, b: B('stop', 'Zatrzymaj') };
     if (S.phase === 'find') {
       if (v.coolant == null) return { i: 1, t: 'Czekam na temperaturę płynu', h: `${m}<p>Włącz zapłon.</p>`, b: '' };
-      if (run || v.coolant > COLD) return { i: 1, t: 'Silnik jest za ciepły na szukanie', h: `<p>Płyn ma ${n(v.coolant)} °C. Szukam poniżej ${COLD} °C przy stojącym silniku, bo tylko wtedy oba czujniki pokazują to samo. Nawiew możesz zmierzyć już teraz.</p>`, b: B('vent', 'Zmierz nawiew', true) };
+      if (run || !soaked(v)) return { i: 1, t: run ? 'Zgaś silnik i poczekaj, aż wystygnie' : 'Silnik jest za ciepły na szukanie', h: `<p>Płyn ma ${n(v.coolant)} °C${v.ambient != null ? `, na zewnątrz jest ${n(v.ambient)} °C` : ''}. Szukam po nocy, gdy różnica nie przekracza ${SOAK} °C: tylko wtedy oba czujniki pokazują to samo. Nawiew możesz zmierzyć już teraz.</p>`, b: B('vent', 'Zmierz nawiew', true) };
       return { i: 1, t: 'Gotowe do szukania', h: `${m}<p>Płyn ma ${n(v.coolant)} °C. Szukanie potrwa ok. 3 minuty przy samym zapłonie.</p>`, b: B('find', 'Znajdź czujnik 2', true) + (msg ? B('wide', 'Szukaj szerzej (ok. 12 min)') : '') };
     }
     if (!smp.length) return { i: 2, t: 'Uruchom silnik i jedź 15–20 minut', h: `${m}<p>Mam ${S.cands.length === 1 ? '1 kandydata' : S.cands.length + ' kandydatów'}. Test nagrzewania ruszy sam po uruchomieniu silnika. Nie zamykaj laptopa i nie obsługuj go w trasie.</p>`, b: B('wide', 'Szukaj szerzej (ok. 12 min)') + B('reset', 'Od nowa') };
