@@ -108,6 +108,7 @@
   }
   $('#bannerClose').onclick = () => { $('#banner').hidden = true; };
   function chip(text, s) { const c = $('#connChip'); c.dataset.s = s || ''; c.querySelector('span').textContent = text; c.title = text; }
+  const chipUi = chip;
 
   /* ---------- log ---------- */
   function logLine(s) {
@@ -558,11 +559,13 @@
     try { return await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
     catch (e) { if (e && (e.name === 'NotFoundError' || e.name === 'SecurityError')) throw e; return navigator.serial.requestPort(); }
   }
-  async function openSerial(picked, tok = connTok) {
+  async function openSerial(picked, tok = connTok, auto) {
+    const chip = auto === 'bg' ? () => {} : chipUi;
     if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
     await closing;
     let t = null;
-    if (!onMac) {
+    if (auto && !onMac) { chip(`Łączę z ${BASE}…`, 'busy'); t = await probePorts(await autoPorts(), 9000, tok); }
+    else if (!onMac) {
       const port = picked || lastPort || await pickSerial();
       logLine('— port: ' + portLog(port)); chip('Czekam na odpowiedź adaptera…', 'busy');
       try { t = await probePort(port, 9000, () => tok !== connTok); }
@@ -571,9 +574,9 @@
       const all = await navigator.serial.getPorts(); if (picked && !all.includes(picked)) all.unshift(picked); if (lastPort && !all.includes(lastPort)) all.unshift(lastPort);
       const sys = all.filter(p => !isBt(p)), bt = all.filter(isBt);
       logLine(`— Mac: porty systemowe: ${sys.length}, porty Bluetooth przeglądarki: ${bt.map(portLog).join('; ') || 'brak'}`);
-      if (sys.length) { chip(sys.length > 1 ? `Sprawdzam ${sys.length} porty…` : 'Czekam na odpowiedź adaptera…', 'busy'); t = await probePorts(sys, 9000, tok); }
+      if (sys.length) { chip(auto ? `Łączę z ${BASE}…` : sys.length > 1 ? `Sprawdzam porty (${sys.length})…` : 'Czekam na odpowiedź adaptera…', 'busy'); t = await probePorts(sys, 9000, tok); }
       /* 19.12 jedyne udane połączenie z Maca przyszło zaraz po takiej próbie: otwarcie przez przeglądarkę mogło obudzić łącze Bluetooth. */
-      if (!t && bt.length) {
+      if (!t && bt.length && !(auto && bt.length > 1)) {   // przy stałej zgodzie widać też inne sprzęty Bluetooth: tych nie ruszamy
         chip('Budzę łącze Bluetooth…', 'busy'); t = await probePorts(bt.slice(0, 1), 6000, tok);
         if (!t && sys.length) { chip('Druga próba portu…', 'busy'); t = await probePorts(sys, 9000, tok); }
       }
@@ -622,15 +625,45 @@
     if (t && t.port && !document.hidden) autoReconnect(1);
     next && next.ui();
   }
+  /* ---------- łączenie samoczynne ----------
+     Adapter domyślny to V-LINK. Chrome nie podaje nazw portów, więc sprawdzamy porty, na które strona ma zgodę, i bierzemy ten, który odpowie na ATI.
+     Najpierw widoczna próba (przyciski innych połączeń ukryte), po niepowodzeniu pokazują się pozostałe opcje, a w tle idą kolejne próby.
+     Próby w tle mają limit, żeby nie budzić sterowników w zaparkowanym aucie. */
+  const BASE = 'V-LINK', AUTO_MAX = 20, AUTO_MS = 15000;
+  const auto = { on: !!navigator.serial && !framed && !/Android/.test(navigator.userAgent) && !new URLSearchParams(location.search).get('most'), st: '', run: null, n: 0, timer: 0 };
+  async function autoPorts() { const L = await navigator.serial.getPorts(); if (lastPort && !L.includes(lastPort)) L.unshift(lastPort); return onMac ? L.filter(p => !isBt(p)) : L; }
+  function autoSet(st) { if (auto.st === st) return; auto.st = st; setButtons(); }
+  function autoLater(ms) { clearTimeout(auto.timer); if (auto.on && auto.n < AUTO_MAX) auto.timer = setTimeout(() => autoGo(), ms); }
+  async function autoGo(fg) {
+    clearTimeout(auto.timer);
+    if (!auto.on || elm || connecting || mode || auto.run) return;
+    if (document.hidden && !fg) return;                          // powrót na kartę wznawia próby
+    let L; try { L = await autoPorts(); } catch (e) { auto.on = false; autoSet(''); return; }
+    if (elm || connecting || mode || auto.run) return;
+    if (!L.length) { autoSet('noperm'); return; }
+    const tok = ++connTok; auto.n++; autoSet(fg ? 'search' : 'fail');
+    logLine(`— łączę samoczynnie (${BASE}), próba ${auto.n}`);
+    let t = null;
+    auto.run = openSerial(null, tok, fg ? 'fg' : 'bg').catch(e => { if (e.code !== 'cancel') logLine('! ' + (e.message || e)); return null; });
+    t = await auto.run; auto.run = null;
+    if (tok !== connTok) { if (t) await closeTr(t); if (auto.st === 'search') autoSet('fail'); if (fg && !connecting && !elm) chip('Rozłączony', ''); return; }
+    if (t) await connect('serial', false, true, t);
+    if (elm) return;
+    if (fg) { chip('Rozłączony', ''); if (!t) banner(`Nie udało się połączyć z ${BASE}. Sprawdź adapter i zapłon. Próbuję dalej w tle, możesz też wybrać inne połączenie.`, 'warn', { label: 'Wskaż inny port', fn: () => connect('serial', true) }); }
+    autoSet('fail'); autoLater(AUTO_MS);
+  }
+  function autoWake() { if (!auto.on) return; auto.n = 0; autoGo(); }
   /* Zerwane łącze (jazda, uśpienie): do 3 cichych prób na tym samym porcie, bez okna wyboru. */
   let reTimer = null;
   function autoReconnect(n) {
-    clearTimeout(reTimer); if (n > 3 || !lastPort) return;
-    reTimer = setTimeout(async () => { if (elm || connecting || mode) return; logLine(`— ponowne łączenie, próba ${n} z 3`); await connect('serial', false, true); if (!elm && !connecting) autoReconnect(n + 1); }, n === 1 ? 2500 : 10000);
+    clearTimeout(reTimer); if (!lastPort) return;
+    if (n > 3) { auto.n = 0; autoLater(AUTO_MS); return; }
+    reTimer = setTimeout(async () => { if (elm || connecting || mode) return; if (auto.run) { autoReconnect(n); return; } logLine(`— ponowne łączenie, próba ${n} z 3`); await connect('serial', false, true); if (!elm && !connecting) autoReconnect(n + 1); }, n === 1 ? 2500 : 10000);
   }
   /* ---------- most ---------- */
   async function startBridgeHost(kind) {
     if (connecting) return;
+    clearTimeout(auto.timer); auto.on = false; if (auto.run) { connTok++; await auto.run; }
     connecting = true; setButtons();
     let picked = null;
     if (kind !== 'ble') { try { picked = await pickSerial(); } catch (e) { connecting = false; setButtons(); const m = friendly(e); if (m) banner(m, 'error'); return; } }
@@ -664,22 +697,27 @@
   }
   function setButtons() {
     const on = !!elm;
-    $('#btnDisc').hidden = !on && mode !== 'bridge' && !connecting; $('#btnDisc').textContent = mode === 'bridge' ? 'Wyłącz most' : connecting ? 'Anuluj' : 'Rozłącz';
+    const srch = auto.st === 'search';
+    $('#btnDisc').hidden = !on && mode !== 'bridge' && !connecting && !srch; $('#btnDisc').textContent = mode === 'bridge' ? 'Wyłącz most' : connecting || srch ? 'Anuluj' : 'Rozłącz';
+    document.body.dataset.auto = srch ? 'search' : on && mode === 'serial' ? 'on' : auto.st || 'off';
+    $('#btnSerial').textContent = auto.st === 'noperm' && !on ? `Połącz ${BASE}` : 'Port COM';
     $('#btnBridge').disabled = connecting; $('#btnPoll').disabled = !on; $('#btnRec').disabled = !on;
     $('#btnScan').disabled = !on || scanning; $('#btnState').disabled = !on;
     $('#btnBle').disabled = $('#btnSerial').disabled = connecting;
     tools && tools.sync(); next && next.ui();
   }
   /* all: przy BLE pokaż wszystkie urządzenia, przy porcie szeregowym pokaż okno wyboru portu. quiet: samoczynna próba po zerwaniu. */
-  async function connect(kind, all, quiet) {
+  async function connect(kind, all, quiet, ready) {
     if (connecting) return;
-    clearTimeout(reTimer); connecting = true; const tok = ++connTok; connFail = null; setButtons();
+    clearTimeout(reTimer); clearTimeout(auto.timer); if (!quiet) { auto.on = kind === 'serial' && !!navigator.serial && !framed && !/Android/.test(navigator.userAgent); auto.n = 0; } connecting = true; const tok = ++connTok; connFail = null; setButtons();
     let picked = null;
     if (kind === 'serial' && !quiet) {
       try { picked = await pickSerial(all); }
-      catch (e) { connecting = false; setButtons(); const m = friendly(e); if (m) banner(m, 'error'); return; }
+      catch (e) { connecting = false; if (auto.on) auto.st = 'fail'; setButtons(); const m = friendly(e); if (m) banner(m, 'error'); return; }
     }
     if (tok !== connTok) { connecting = false; setButtons(); return; }
+    if (auto.run) await auto.run;                                // próba w tle zwalnia port, zanim ruszy ta
+    if (tok !== connTok) { connecting = false; chip('Rozłączony', ''); setButtons(); return; }
     if (rec) $('#btnRec').click();
     await disconnect();
     vals = {}; seen = {}; hist = {}; mm = {}; report = blankReport(); cycle = 0;
@@ -687,7 +725,7 @@
     $('#scanProgress').textContent = '';
     renderObd(); renderModules(); renderState(); updateAlerts(); buildTiles();
     try {
-      const t = kind === 'ble' ? await openBle(all) : kind === 'remote' ? await bridge.openRemote(all).catch(e => { e.bridge = true; throw e; }) : await openSerial(picked, tok);
+      const t = ready || (kind === 'ble' ? await openBle(all) : kind === 'remote' ? await bridge.openRemote(all).catch(e => { e.bridge = true; throw e; }) : await openSerial(picked, tok));
       tr = t; chip('Inicjalizacja adaptera…', 'busy');
       const e = new ELM(t, elmLog); initElm = e;
       if (tok !== connTok) throw cancelled();
@@ -711,7 +749,7 @@
         }
       }
       if (tok !== connTok) throw cancelled();
-      initElm = null; elm = e; sup = s; mode = kind;
+      initElm = null; elm = e; sup = s; mode = kind; auto.st = ''; auto.n = 0; if (kind === 'serial' && kind) store.set('macHint', '1');
       sess.ok = true; journal && journal.regStart();
       report.adapter = `${id} · ${t.name}`;
       chip(`${t.name} · ${id}`, 'on');
@@ -727,6 +765,7 @@
       initElm = null; const t = tr; tr = null; elm = null; mode = null; await closeTr(t);
       connecting = false; connFail = msg && msg !== 'filtered' ? { kind, code: err.code || '', wrong: !!err.wrong, at: Date.now() } : null;
       if (quiet) sess.on = false; else if (msg !== 'filtered' && msg !== null) sessEnd(); else sess.on = false;
+      if (auto.on && kind === 'serial' && !stop) { auto.st = 'fail'; if (!quiet) autoLater(AUTO_MS); }
       chip('Rozłączony', ''); setButtons(); buildTiles();
       if (msg === 'filtered') banner('Nie widzisz swojego adaptera na liście? Niektóre adaptery nie podają nazwy. Pokaż wszystkie urządzenia i wybierz to, które znika z listy po wyjęciu adaptera z gniazda.', 'info', { label: 'Pokaż wszystkie urządzenia', fn: () => connect('ble', true) });
       else if (msg) {
@@ -738,7 +777,8 @@
   $('#btnBle').onclick = () => connect('ble');
   $('#btnSerial').onclick = () => connect('serial');
   $('#btnDisc').onclick = async () => {
-    clearTimeout(reTimer);
+    clearTimeout(reTimer); clearTimeout(auto.timer); auto.on = false;
+    if (auto.run && !connecting) { connTok++; autoSet('fail'); return; }
     if (connecting) { connTok++; initElm && initElm.kill('Łączenie przerwane.'); chip('Przerywam…', 'busy'); return; }
     await disconnect(); banner('Rozłączono z adapterem.', 'info');
   };
@@ -1215,7 +1255,7 @@
     avail: k => avail(k), probed: () => udsPr.elm === elm && udsPr.ok.size > 0, allow: did => udsPr.ok.add(did), mod: C2MOD,
     readC2, pause, choose: id => { c2.choose(id); panels && panels.render(); },
     mark: t => p2Mark(t), p2: () => p2 && p2.elm === elm && p2.st !== undefined ? { st: p2.st, bits: p2Bits(p2.st), at: p2.at } : null,
-    conn: () => ({ on: !!elm, connecting, fail: connFail, mac: onMac, serial: !!navigator.serial, bridge: mode === 'bridge' }),
+    conn: () => ({ on: !!elm, connecting, fail: connFail, mac: onMac, serial: !!navigator.serial, auto: auto.on ? auto.st : '', bridge: mode === 'bridge' }),
     connect: choose => connect('serial', choose), bridgeDialog: () => bridge.dialog(), visible: () => currentTab === 'next', synced: () => !!store.get('ghToken', ''),
     showTab: t => { const b = $(`.tabs button[data-tab="${t}"]`); if (b && currentTab !== t) b.click(); }
   });
@@ -1242,7 +1282,6 @@
   if (navigator.serial) { $('#btnSerial').classList.add('primary'); $('#btnBle').classList.remove('primary'); }
   if (MAC) {
     if (!navigator.serial) banner('Na Macu otwórz aplikację w Chrome lub Edge: Safari i Firefox nie mają Portu COM. Albo użyj mostu („Inne urządzenie”) z telefonu z Androidem.', 'info', { label: 'Inne urządzenie', fn: () => bridge.dialog() });
-    else if (store.get('macHint', '') !== '1') { store.set('macHint', '1'); banner('MacBook: sparuj adapter w Ustawieniach systemu → Bluetooth (PIN 1234 albo 0000), potem naciśnij „Port COM” i wybierz port adaptera: wpis zaczynający się od „cu.”, u Ciebie „cu.V-LINK”. Most nie jest potrzebny.', 'info'); }
     /* Skróty tylko na komputerze, tylko bez modyfikatorów i poza polami tekstowymi: 1 Następny krok, 2 Diagnoza, 3 Błędy, S skan. */
     document.addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '')) return;
@@ -1252,6 +1291,11 @@
       else if ((e.key === 's' || e.key === 'S') && elm && !scanning && (currentTab === 'diag' || currentTab === 'errors')) runScan(false);
     });
     const ph = $('.proto'); if (ph) ph.insertAdjacentHTML('afterend', '<p class="kbdhint">Skróty: <kbd>1</kbd> Następny krok · <kbd>2</kbd> Diagnoza · <kbd>3</kbd> Błędy · <kbd>S</kbd> skanuj</p>');
+  }
+  if (auto.on) {
+    autoGo(true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) autoWake(); });
+    try { navigator.serial.addEventListener('connect', () => setTimeout(autoWake, 500)); } catch (e) {}
   }
   const mostCode = new URLSearchParams(location.search).get('most');
   if (mostCode) {

@@ -377,3 +377,7 @@ body[data-platform="mac"] .tabs button:hover { color: var(--ink); }
 .h2-f label { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--muted); }
 .h2-f input { font: 500 18px var(--f-body); padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); width: 100%; box-sizing: border-box; }
 .h2-wg > summary { cursor: pointer; font-weight: 600; padding: 10px 2px; } .h2-wg[open] > summary { margin-bottom: 8px; }
+
+/* łączenie samoczynne: inne połączenia dopiero po nieudanej próbie */
+body[data-platform=mac][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), body[data-platform=mac][data-auto=on] :is(#btnBle, #btnSerial, #btnBridge), body[data-platform=mac][data-auto=noperm] :is(#btnBle, #btnBridge),
+body[data-platform=win][data-auto=search] :is(#btnBle, #btnSerial, #btnBridge), body[data-platform=win][data-auto=on] :is(#btnBle, #btnSerial, #btnBridge) { display: none; }

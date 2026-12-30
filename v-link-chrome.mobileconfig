@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadDisplayName</key>
+			<string>Google Chrome</string>
+			<key>PayloadEnabled</key>
+			<true/>
+			<key>PayloadIdentifier</key>
+			<string>io.github.kpaae.vagdiagnostyka.serial.chrome</string>
+			<key>PayloadType</key>
+			<string>com.google.Chrome</string>
+			<key>PayloadUUID</key>
+			<string>D130BB0E-367A-4F22-9B79-689B856B0E92</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>SerialAllowAllPortsForUrls</key>
+			<array>
+				<string>https://kpaae.github.io</string>
+			</array>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Pozwala stronie https://kpaae.github.io otwierać porty szeregowe w Google Chrome bez pytania. Niczego innego nie zmienia.</string>
+	<key>PayloadDisplayName</key>
+	<string>VAG Diagnostyka: porty szeregowe w Chrome</string>
+	<key>PayloadIdentifier</key>
+	<string>io.github.kpaae.vagdiagnostyka.serial</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadScope</key>
+	<string>User</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>D6F04FF3-696C-46DA-9AAF-5E55A8B71574</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

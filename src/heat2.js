@@ -131,7 +131,7 @@ function createHeat2(api) {
       return { i: 3, k: 'vent', t: S.best != null ? 'Czujnik 2 znaleziony. Teraz nawiew' : 'Teraz zmierz nawiew', h: `<p>${esc(verdict())}</p>${ol(['Silnik ciepły (ok. 90 °C), postój, HI, AC wyłączone, dmuchawa w połowie. Odczekaj 3 minuty.', 'Włóż termometr do lewej, środkowej i prawej kratki. Wpisz wyniki.', 'Potem 2 minuty przy 2000 obr/min i na końcu minuta na LO.'])}<div class="h2-f">${F.map(([k, l]) => `<label>${l}<input type="number" inputmode="decimal" data-h2v="${k}" value="${S.vent[k] ?? ''}" placeholder="°C"></label>`).join('')}</div><p id="h2Vent"><b>${esc(vent())}</b></p>`, b: B('reset', 'Zacznij od nowa') };
     }
     if (!c.on) return S.phase === 'warm' ? { i: 2, t: 'Połącz ponownie i jedź dalej', h: '<p>Kandydaci są zapamiętani. Nagrywanie ruszy samo, gdy silnik pracuje.</p>', b: B('conn', 'Połącz', true) + B('reset', 'Zacznij od nowa') }
-      : { i: 0, t: 'Znajdź drugi czujnik temperatury', h: ol(['Silnik zimny, najlepiej po nocy. Adapter w gnieździe OBD.', '<b>Sam zapłon, bez uruchamiania silnika.</b>', `Kliknij Połącz${c.mac ? ' i wybierz <b>cu.V-LINK</b>' : ''}.`]), b: c.serial ? B('conn', 'Połącz', true) : B('bridge', 'Inne urządzenie', true) };
+      : { i: 0, t: 'Znajdź drugi czujnik temperatury', h: ol(['Silnik zimny, najlepiej po nocy. Adapter w gnieździe OBD.', '<b>Sam zapłon, bez uruchamiania silnika.</b>', 'Aplikacja połączy się sama. Jeśli nie, kliknij Połącz.']), b: c.serial ? B('conn', 'Połącz', true) : B('bridge', 'Inne urządzenie', true) };
     if (scan) return { i: 1, t: 'Szukam czujnika 2…', h: `<p>Zostaw zapłon włączony, silnika nie uruchamiaj.</p><div class="h2-bar"><i style="width:${Math.round(scan.p * 100)}%"></i></div><p class="nx-prog">${Math.round(scan.p * 100)} % · odczytów: ${scan.f}</p>`, b: B('stop', 'Zatrzymaj') };
     if (S.phase === 'find') {
       if (v.coolant == null) return { i: 1, t: 'Czekam na temperaturę płynu', h: `${m}<p>Włącz zapłon.</p>`, b: '' };
@@ -147,7 +147,7 @@ function createHeat2(api) {
   function ui(force) {
     if (!api.visible() || !$('#h2Now')) return; if (!force && smp.length && Date.now() - tUi < 1000 && $('#h2Now').dataset.h) return; tUi = Date.now();
     if (!force && document.activeElement && document.activeElement.dataset && document.activeElement.dataset.h2v) return;
-    const c = api.conn(), s = !scan && S.phase !== 'vent' && (c.connecting || !c.on && c.fail) && api.connStep() || step(), i = s.i ?? 0;
+    const c = api.conn(), s = !scan && S.phase !== 'vent' && (c.connecting || !c.on && (c.fail || c.auto)) && api.connStep() || step(), i = s.i ?? 0;
     set('#h2Steps', ['Połącz', 'Znajdź czujnik 2', 'Rozgrzewanie', 'Nawiew'].map((t, k) => `<li class="${k === i ? 'now' : k < i ? 'ok' : ''}"${k === i ? ' aria-current="step"' : ''}>${t}</li>`).join(''));
     set('#h2Now', `<h2>${s.t}</h2>${s.h}${s.b ? `<div class="actions">${s.b}</div>` : ''}`);
   }
