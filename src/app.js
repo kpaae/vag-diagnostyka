@@ -548,14 +548,18 @@
     if (tok !== connTok) { if (won) await won.close(); throw cancelled(); }
     return won;
   }
+  /* Port, który się otworzył i milczał (zły wpis, np. Bluetooth-Incoming-Port, albo zawieszone łącze), nie jest brany ponownie sam: następne kliknięcie
+     otwiera okno wyboru. Logi 29–31.12: ponawianie na tym samym porcie nie pomogło ani razu, udawało się dopiero po świeżym wyborze. */
+  const mute = new WeakSet();
+  const good = L => L.filter(p => !isBt(p) && !mute.has(p));
   /* Wybór portu musi ruszyć od razu po kliknięciu: przeglądarka pokazuje okno tylko przez kilka sekund od kliknięcia. */
   async function pickSerial(choose) {
     if (!navigator.serial) throw Object.assign(new Error('noserial'), { code: 'noserial' });
     if (onMac) {
-      if (!choose && (lastPort || (await navigator.serial.getPorts()).some(p => !isBt(p)))) return null;
+      if (!choose && (lastPort && !mute.has(lastPort) || good(await navigator.serial.getPorts()).length)) return null;
       return navigator.serial.requestPort();
     }
-    if (!choose && lastPort) return lastPort;
+    if (!choose && lastPort && !mute.has(lastPort)) return lastPort;
     try { return await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
     catch (e) { if (e && (e.name === 'NotFoundError' || e.name === 'SecurityError')) throw e; return navigator.serial.requestPort(); }
   }
@@ -571,20 +575,19 @@
       try { t = await probePort(port, 9000, () => tok !== connTok); }
       catch (e) { if (port === lastPort && !picked) throw e; logLine('! ' + errText(e) + '; ponawiam'); await sleep(1500); t = await probePort(port, 9000, () => tok !== connTok); }
     } else {
-      const all = await navigator.serial.getPorts(); if (picked && !all.includes(picked)) all.unshift(picked); if (lastPort && !all.includes(lastPort)) all.unshift(lastPort);
-      const sys = all.filter(p => !isBt(p)), bt = all.filter(isBt);
-      logLine(`— Mac: porty systemowe: ${sys.length}, porty Bluetooth przeglądarki: ${bt.map(portLog).join('; ') || 'brak'}`);
-      if (sys.length) { chip(auto ? `Łączę z ${BASE}…` : sys.length > 1 ? `Sprawdzam porty (${sys.length})…` : 'Czekam na odpowiedź adaptera…', 'busy'); t = await probePorts(sys, 9000, tok); }
-      /* 19.12 jedyne udane połączenie z Maca przyszło zaraz po takiej próbie: otwarcie przez przeglądarkę mogło obudzić łącze Bluetooth. */
-      if (!t && bt.length && !(auto && bt.length > 1)) {   // przy stałej zgodzie widać też inne sprzęty Bluetooth: tych nie ruszamy
-        chip('Budzę łącze Bluetooth…', 'busy'); t = await probePorts(bt.slice(0, 1), 6000, tok);
-        if (!t && sys.length) { chip('Druga próba portu…', 'busy'); t = await probePorts(sys, 9000, tok); }
-      }
-      if (!t && !sys.length) throw Object.assign(new Error('Wybrany został wpis Bluetooth przeglądarki, który na Macu się nie otwiera. Wskaż port z „cu.” na początku.'), { code: 'silent', wrong: true });
+      const all = await navigator.serial.getPorts(); if (lastPort && !all.includes(lastPort)) all.unshift(lastPort);
+      if (picked && isBt(picked)) throw Object.assign(new Error('Wybrany został wpis Bluetooth przeglądarki, który na Macu się nie otwiera. Wskaż port z „cu.” na początku.'), { code: 'silent', wrong: true });
+      const sys = picked ? [picked] : good(all);
+      logLine(`— Mac: sprawdzane porty: ${sys.length}${picked ? ' (wskazany)' : ''}, dozwolone: ${all.length}, adapter połączony z Makiem: ${all.some(p => isBt(p) && p.connected) ? 'tak' : 'nie wiadomo'}`);
+      chip(auto ? `Łączę z ${BASE}…` : sys.length > 1 ? `Sprawdzam porty (${sys.length})…` : 'Czekam na odpowiedź adaptera…', 'busy');
+      if (sys.length) t = await probePorts(sys, 7000, tok);
+      /* Druga próba na świeżo otwartym kanale, po przerwie na zwolnienie Bluetooth. Tylko gdy port wskazał użytkownik. */
+      if (!t && !auto && sys.length && tok === connTok) { chip('Druga próba…', 'busy'); await sleep(2500); if (tok === connTok) t = await probePorts(sys, 7000, tok); }
+      if (!t && tok === connTok && auto !== 're') sys.forEach(p => mute.add(p));   // 're' = powrót po zerwaniu, tam port jest sprawdzony
     }
     if (tok !== connTok) { if (t) await t.close(); throw cancelled(); }
     if (!t) throw Object.assign(new Error('Port się otwiera, ale adapter nic nie odpowiada.'), { code: 'silent' });
-    lastPort = t.port; logLine(`— adapter odpowiedział po ${fmtNum(t.ms / 1000, 1)} s`);
+    lastPort = t.port; mute.delete(t.port); logLine(`— adapter odpowiedział po ${fmtNum(t.ms / 1000, 1)} s`);
     return t;
   }
   /* Utrata łącza zgłoszona przez kanał: w trakcie uzgadniania przerywa je od razu, później kończy sesję. */
@@ -604,7 +607,7 @@
       : 'Przeglądarka nie zezwoliła na połączenie. Strona musi być otwarta przez HTTPS.';
     if (e.code === 'cancel') return null;
     if (e.code === 'silent') return onMac
-      ? (e.wrong ? e.message + ' Naciśnij „Wskaż inny port”.' : 'Port się otwiera, ale adapter milczy. Najczęściej to zły port albo zawieszone łącze Bluetooth. Kroki naprawy są w zakładce „Następny krok”.')
+      ? (e.wrong ? e.message + ' Naciśnij „Wskaż inny port”.' : 'Port się otwiera, ale adapter milczy. Najczęściej to zły wpis na liście albo zawieszone łącze Bluetooth. Kroki naprawy są w zakładce Plan.')
       : 'Adapter nie odpowiada. Sprawdź, czy jest w gnieździe OBD, zapłon jest włączony i żadna inna aplikacja nie jest z nim połączona (przyjmuje jedno połączenie).';
     const base = e.message || String(e);
     return base + ' Zamknij całkowicie inne aplikacje OBD (adapter przyjmuje jedno połączenie), odczekaj kilka sekund i spróbuj ponownie. Szczegóły są w zakładce Komunikacja.';
@@ -627,20 +630,19 @@
   }
   /* ---------- łączenie samoczynne ----------
      Adapter domyślny to V-LINK. Chrome nie podaje nazw portów, więc sprawdzamy porty, na które strona ma zgodę, i bierzemy ten, który odpowie na ATI.
-     Najpierw widoczna próba (przyciski innych połączeń ukryte), po niepowodzeniu pokazują się pozostałe opcje, a w tle idą kolejne próby.
-     Próby w tle mają limit, żeby nie budzić sterowników w zaparkowanym aucie. */
-  const BASE = 'V-LINK', AUTO_MAX = 20, AUTO_MS = 15000;
+     Jedna próba po otwarciu strony (przyciski innych połączeń ukryte), po niepowodzeniu pokazują się pozostałe opcje. Bez powtarzania w tle:
+     ciągłe otwieranie portu zajmowało adapter w chwili, gdy użytkownik próbował go zresetować (31.12). */
+  const BASE = 'V-LINK';
   const auto = { on: !!navigator.serial && !framed && !/Android/.test(navigator.userAgent) && !new URLSearchParams(location.search).get('most'), st: '', run: null, n: 0, timer: 0 };
-  async function autoPorts() { const L = await navigator.serial.getPorts(); if (lastPort && !L.includes(lastPort)) L.unshift(lastPort); return onMac ? L.filter(p => !isBt(p)) : L; }
+  async function autoPorts() { const L = await navigator.serial.getPorts(); if (lastPort && !L.includes(lastPort)) L.unshift(lastPort); return onMac ? good(L) : L.filter(p => !mute.has(p)); }
   function autoSet(st) { if (auto.st === st) return; auto.st = st; setButtons(); }
-  function autoLater(ms) { clearTimeout(auto.timer); if (auto.on && auto.n < AUTO_MAX) auto.timer = setTimeout(() => autoGo(), ms); }
-  async function autoGo(fg) {
+  async function autoGo() {
+    const fg = true;
     clearTimeout(auto.timer);
     if (!auto.on || elm || connecting || mode || auto.run) return;
-    if (document.hidden && !fg) return;                          // powrót na kartę wznawia próby
     let L; try { L = await autoPorts(); } catch (e) { auto.on = false; autoSet(''); return; }
     if (elm || connecting || mode || auto.run) return;
-    if (!L.length) { autoSet('noperm'); return; }
+    if (!L.length) { if (auto.st !== 'fail') autoSet('noperm'); return; }
     const tok = ++connTok; auto.n++; autoSet(fg ? 'search' : 'fail');
     logLine(`— łączę samoczynnie (${BASE}), próba ${auto.n}`);
     let t = null;
@@ -649,15 +651,16 @@
     if (tok !== connTok) { if (t) await closeTr(t); if (auto.st === 'search') autoSet('fail'); if (fg && !connecting && !elm) chip('Rozłączony', ''); return; }
     if (t) await connect('serial', false, true, t);
     if (elm) return;
-    if (fg) { chip('Rozłączony', ''); if (!t) banner(`Nie udało się połączyć z ${BASE}. Sprawdź adapter i zapłon. Próbuję dalej w tle, możesz też wybrać inne połączenie.`, 'warn', { label: 'Wskaż inny port', fn: () => connect('serial', true) }); }
-    autoSet('fail'); autoLater(AUTO_MS);
+    if (fg) { chip('Rozłączony', ''); if (!t) banner(`Nie udało się połączyć z ${BASE}. Sprawdź adapter i zapłon, potem wskaż cu.V-LINK jeszcze raz.`, 'warn', { label: 'Wskaż port', fn: () => connect('serial', true) }); }
+    if (!t) L.forEach(p => mute.add(p)); autoSet('fail');
   }
-  function autoWake() { if (!auto.on) return; auto.n = 0; autoGo(); }
+  /* Powrót na kartę: tylko po zerwanym połączeniu, nie po nieudanym wyborze. */
+  function autoWake() { if (auto.on && lastPort && !mute.has(lastPort) && auto.st !== 'fail') autoGo(); }
   /* Zerwane łącze (jazda, uśpienie): do 3 cichych prób na tym samym porcie, bez okna wyboru. */
   let reTimer = null;
   function autoReconnect(n) {
     clearTimeout(reTimer); if (!lastPort) return;
-    if (n > 3) { auto.n = 0; autoLater(AUTO_MS); return; }
+    if (n > 3) { autoSet('fail'); return; }
     reTimer = setTimeout(async () => { if (elm || connecting || mode) return; if (auto.run) { autoReconnect(n); return; } logLine(`— ponowne łączenie, próba ${n} z 3`); await connect('serial', false, true); if (!elm && !connecting) autoReconnect(n + 1); }, n === 1 ? 2500 : 10000);
   }
   /* ---------- most ---------- */
@@ -725,7 +728,7 @@
     $('#scanProgress').textContent = '';
     renderObd(); renderModules(); renderState(); updateAlerts(); buildTiles();
     try {
-      const t = ready || (kind === 'ble' ? await openBle(all) : kind === 'remote' ? await bridge.openRemote(all).catch(e => { e.bridge = true; throw e; }) : await openSerial(picked, tok));
+      const t = ready || (kind === 'ble' ? await openBle(all) : kind === 'remote' ? await bridge.openRemote(all).catch(e => { e.bridge = true; throw e; }) : await openSerial(picked, tok, quiet ? 're' : undefined));
       tr = t; chip('Inicjalizacja adaptera…', 'busy');
       const e = new ELM(t, elmLog); initElm = e;
       if (tok !== connTok) throw cancelled();
@@ -765,7 +768,7 @@
       initElm = null; const t = tr; tr = null; elm = null; mode = null; await closeTr(t);
       connecting = false; connFail = msg && msg !== 'filtered' ? { kind, code: err.code || '', wrong: !!err.wrong, at: Date.now() } : null;
       if (quiet) sess.on = false; else if (msg !== 'filtered' && msg !== null) sessEnd(); else sess.on = false;
-      if (auto.on && kind === 'serial' && !stop) { auto.st = 'fail'; if (!quiet) autoLater(AUTO_MS); }
+      if (auto.on && kind === 'serial' && !stop) { auto.st = 'fail'; }
       chip('Rozłączony', ''); setButtons(); buildTiles();
       if (msg === 'filtered') banner('Nie widzisz swojego adaptera na liście? Niektóre adaptery nie podają nazwy. Pokaż wszystkie urządzenia i wybierz to, które znika z listy po wyjęciu adaptera z gniazda.', 'info', { label: 'Pokaż wszystkie urządzenia', fn: () => connect('ble', true) });
       else if (msg) {
@@ -1299,7 +1302,7 @@
   if (auto.on) {
     autoGo(true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) autoWake(); });
-    try { navigator.serial.addEventListener('connect', () => setTimeout(autoWake, 500)); } catch (e) {}
+    try { navigator.serial.addEventListener('connect', ev => { const p = ev.target; if (p) mute.delete(p); setTimeout(() => { if (auto.on) autoGo(); }, 800); }); } catch (e) {}
   }
   const mostCode = new URLSearchParams(location.search).get('most');
   if (mostCode) {

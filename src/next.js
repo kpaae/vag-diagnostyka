@@ -130,18 +130,18 @@ function createNext(api) {
   /* ---------- ekran ---------- */
   const B = (id, label, main) => `<button type="button" class="btn${main ? ' primary' : ''}" data-nx="${id}">${label}</button>`;
   const ol = L => `<ol class="nx-ol">${L.map(x => `<li>${x}</li>`).join('')}</ol>`;
-  const fixGuide = () => ({ t: 'V-LINK nie odpowiada', h: (api.conn().auto === 'fail' ? '<p>Próbuję dalej sam co kilkanaście sekund, przez kilka minut.</p>' : '') + ol([
+  const fixGuide = () => ({ t: 'V-LINK nie odpowiada', h: ol([
     'Sprawdź, czy adapter siedzi w gnieździe OBD i zapłon jest włączony.',
-    'Kliknij <b>Wskaż inny port</b> i wybierz <b>cu.V-LINK</b>. Wpisy <b>Bluetooth-Incoming-Port</b>, <b>debug-console</b> i <b>V-LINK</b> bez „cu.” nie zadziałają.',
+    'Kliknij <b>Wskaż port</b> i wybierz <b>cu.V-LINK</b>. Wpisy <b>Bluetooth-Incoming-Port</b>, <b>debug-console</b> i <b>V-LINK</b> bez „cu.” nie zadziałają.',
     'Nadal cisza? Wyjmij adapter na 10 s i włóż przy włączonym zapłonie. Wyłącz Bluetooth w telefonie, który się z nim łączył.',
-    'Na Macu wyłącz i włącz Bluetooth, odczekaj 10 s i kliknij <b>Połącz ponownie</b>.',
+    'Na Macu wyłącz i włącz Bluetooth, odczekaj 10 s, odśwież stronę i kliknij <b>Wskaż port</b>.',
     'Ostatecznie: Ustawienia systemowe → Bluetooth → V-LINK → <b>Zapomnij</b>, sparuj od nowa (PIN 1234 albo 0000) i wskaż port jeszcze raz.']),
-    b: B('pick', 'Wskaż inny port', true) + B('conn', 'Połącz ponownie') });
+    b: B('pick', 'Wskaż port', true) });
   function step() {
     const c = api.conn(), v = api.vals(), r = last(), run = (v.rpm ?? 0) >= 400;
-    if (!c.on && c.auto === 'search') return { t: 'Łączę z V-LINK…', h: '<p>Adapter w gnieździe OBD, zapłon włączony. Nic nie klikaj, próba trwa do 35 sekund.</p>', b: '' };
+    if (!c.on && c.auto === 'search') return { t: 'Łączę z V-LINK…', h: '<p>Adapter w gnieździe OBD, zapłon włączony. Nic nie klikaj, próba trwa kilka sekund.</p>', b: '' };
     if (!c.on && !c.connecting && c.auto === 'noperm' && c.mac) return { t: 'Wskaż V-LINK', h: `<p>Chrome po zamknięciu zapomina zgodę na ten port. Kliknij i wybierz <b>cu.V-LINK</b>. Do zamknięcia Chrome strona połączy się już sama.</p><p class="small">Żeby nie klikać nigdy: <a href="v-link-chrome.mobileconfig" download>pobierz profil stałej zgody</a>, otwórz go i zainstaluj w Ustawieniach systemowych → Ogólne → Zarządzanie urządzeniem (starszy macOS: Prywatność i ochrona → Profile). Potem uruchom Chrome ponownie.</p>`, b: B('conn', 'Połącz V-LINK', true) };
-    if (c.connecting) return { t: 'Łączę z adapterem…', h: '<p>Może potrwać do 35 sekund. Sprawdzam każdy dozwolony port i zostawiam ten, który odpowie.</p>', b: '' };
+    if (c.connecting) return { t: 'Łączę z adapterem…', h: '<p>Zwykle trwa to 1–2 sekundy, najwyżej 20.</p>', b: '' };
     if (!c.on && c.mac && (c.auto === 'fail' || c.fail && c.fail.kind === 'serial')) return fixGuide();
     if (c.on && api.brand() !== 'vag') return { t: 'Ten plan dotyczy tylko Seata', h: '<p>Dla podłączonego auta użyj zakładek Diagnoza i Błędy.</p>', b: B('diag', 'Otwórz Diagnozę') };
     const k = coldOn().length, done = S.cap || S.on.some(x => x.no) && k > 0;
