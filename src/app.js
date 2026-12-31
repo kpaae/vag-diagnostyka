@@ -530,6 +530,9 @@
       if (at.length && Date.now() - t0 >= at[0]) { at.shift(); t.write('ATI\r').catch(() => {}); }
       await sleep(40);
     }
+    /* Sygnał nośnej (DCD) mówi, czy za portem jest żywe łącze. 31.12 milczący port na Macu miał DCD = nie. */
+    let dcd = '?'; try { dcd = (await lim(port.getSignals(), 800)).dataCarrierDetect ? 'tak' : 'nie'; } catch (e) {}
+    if (!stop()) logLine(`— sygnał łącza (DCD): ${dcd}, odebrano znaków: ${buf.length}`);
     if (!alive() || stop()) { await t.close(); return null; }
     while (Date.now() - last < 350 && Date.now() - t0 < ms + 3000) await sleep(40);   // odpowiedzi na powtórzone ATI nie mogą trafić do następnych poleceń
     t.ms = last - t0; return t;
